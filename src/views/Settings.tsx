@@ -49,7 +49,6 @@ import { toast } from "sonner";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import { writeText as clipboardWriteText } from "@tauri-apps/plugin-clipboard-manager";
-import { check as checkUpdater } from "@tauri-apps/plugin-updater";
 import { open as dialogOpen, confirm as dialogConfirm } from "@tauri-apps/plugin-dialog";
 import { useNavigate } from "react-router-dom";
 import { cn } from "../utils";
@@ -62,8 +61,6 @@ import { applyTextSize } from "../lib/textScale";
 import { getErrorMessage } from "../lib/error";
 import type { AppUpdateInfo } from "../lib/tauri";
 import type { Theme } from "../hooks/useTheme";
-
-const IS_WINDOWS = navigator.userAgent.includes("Windows");
 
 const MAINSTREAM_AGENT_KEYS = new Set([
   "claude_code",
@@ -184,7 +181,6 @@ export function Settings() {
   const [savingCentralRepoPath, setSavingCentralRepoPath] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
-  const [installing, setInstalling] = useState(false);
   const [gitRemoteInput, setGitRemoteInput] = useState("");
   const [gitRemoteSaving, setGitRemoteSaving] = useState(false);
   const [gitRemoteDisconnecting, setGitRemoteDisconnecting] = useState(false);
@@ -211,7 +207,7 @@ export function Settings() {
   const [addingCustom, setAddingCustom] = useState(false);
   const [showMoreAgents, setShowMoreAgents] = useState(false);
 
-  const GITHUB_URL = "https://github.com/xingkongliang/skills-manager";
+  const GITHUB_URL = "https://github.com/harryhuangggg/agent-chinese-skills-control-center";
 
   const startEditPath = useCallback((key: string, currentPath: string) => {
     setEditingPathKey(key);
@@ -663,27 +659,6 @@ export function Settings() {
       toast.error(t("settings.updateError"));
     } finally {
       setCheckingUpdate(false);
-    }
-  };
-
-  const handleAutoUpdate = async () => {
-    setInstalling(true);
-    try {
-      const update = await checkUpdater();
-      if (update) {
-        toast.info(t("settings.installing"));
-        await update.downloadAndInstall();
-        toast.success(t("settings.restartToApply"));
-      } else {
-        toast.success(t("settings.noUpdate"));
-      }
-    } catch {
-      toast.error(t("settings.updateError"));
-      if (updateInfo?.release_url) {
-        await openUrl(updateInfo.release_url);
-      }
-    } finally {
-      setInstalling(false);
     }
   };
 
@@ -1739,38 +1714,13 @@ export function Settings() {
             </div>
             <div className="flex flex-wrap gap-2">
               {updateInfo?.has_update ? (
-                IS_WINDOWS ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleAutoUpdate}
-                      disabled={installing}
-                      className={`${actionButtonClass} bg-accent text-white border-accent hover:opacity-90`}
-                    >
-                      {installing ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <Download className="w-3 h-3" />
-                      )}
-                      {installing ? t("settings.installing") : t("settings.installUpdate")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { openUrl(updateInfo.release_url).catch(() => {}); }}
-                      className={`${actionButtonClass} bg-surface-hover hover:bg-surface-active text-tertiary border-border`}
-                    >
-                      <ExternalLink className="w-3 h-3" /> {t("settings.download")}
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => { openUrl(updateInfo.release_url).catch(() => {}); }}
-                    className={`${actionButtonClass} bg-accent text-white border-accent hover:opacity-90`}
-                  >
-                    <Download className="w-3 h-3" /> {t("settings.download")}
-                  </button>
-                )
+                <button
+                  type="button"
+                  onClick={() => { openUrl(updateInfo.release_url).catch(() => {}); }}
+                  className={`${actionButtonClass} bg-accent text-white border-accent hover:opacity-90`}
+                >
+                  <Download className="w-3 h-3" /> {t("settings.download")}
+                </button>
               ) : (
                 <button
                   type="button"

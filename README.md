@@ -91,7 +91,7 @@ scripts/             构建和发布辅助脚本
 ### 环境要求
 
 - Windows 10/11（当前首要支持平台）
-- Node.js 18 或更高版本
+- Node.js 20 或更高版本
 - Rust 工具链
 - Visual Studio Build Tools 的 C++ 桌面开发组件
 - Tauri 2 所需的 WebView2 与系统依赖
@@ -129,6 +129,8 @@ npm run tauri:build
 ```
 
 Tauri 会在 `src-tauri/target/release/bundle/` 下生成对应安装包。`dist/`、`node_modules/` 和编译缓存不应提交到 Git。
+
+当前派生版本尚未配置独立的发布签名密钥，因此应用只提供前往本项目 Releases 页下载新版本的入口，不会自动下载或安装更新。继承自上游的自动发布工作流暂存于 `.github/workflows-disabled/`，配置独立签名密钥后再启用。
 
 ## 使用方法
 
