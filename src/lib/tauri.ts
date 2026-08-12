@@ -27,11 +27,16 @@ export interface ManagedSkill {
   source_subpath: string | null;
   source_branch: string | null;
   source_revision: string | null;
+  repository_url: string | null;
+  repository_path: string | null;
+  repository_key: string | null;
+  repository_name: string | null;
   remote_revision: string | null;
   update_status: string;
   last_checked_at: number | null;
   last_check_error: string | null;
   central_path: string;
+  content_hash: string | null;
   enabled: boolean;
   created_at: number;
   updated_at: number;
@@ -236,6 +241,117 @@ export const removeCustomTool = (key: string) =>
 
 export const getManagedSkills = () =>
   invoke<ManagedSkill[]>("get_managed_skills");
+
+export interface SkillLocalization {
+  skill_id: string;
+  zh_name: string;
+  zh_summary: string;
+  use_cases: string[];
+  status: "generated" | "edited" | "stale";
+  source_hash: string | null;
+  quality_version: number;
+  updated_at: string;
+}
+
+export interface IdentifySkillSourcesResult {
+  matched: number;
+  unmatched_skill_ids: string[];
+  ambiguous_skill_ids: string[];
+  failed_repositories: Array<{ repository_url: string; error: string }>;
+}
+
+export interface SaveSkillLocalization {
+  skill_id: string;
+  zh_name: string;
+  zh_summary: string;
+  use_cases: string[];
+  status: "generated" | "edited" | "stale";
+  source_hash?: string | null;
+  quality_version: number;
+}
+
+export interface SkillCenterInstallResult {
+  installed: string[];
+  kept: string[];
+  conflicts: string[];
+}
+
+export interface InvocationDraft {
+  id: string;
+  project_path: string;
+  ordered_items: InvocationSelectionItem[];
+  ordered_skill_ids: string[];
+  invoke_names: string[];
+  task_text: string;
+  message: string;
+  missing_collection_ids: string[];
+  missing_skill_ids: string[];
+  empty_collection_ids: string[];
+  created_at: string;
+}
+
+export type InvocationSelectionItem =
+  | { kind: "collection"; id: string }
+  | { kind: "skill"; id: string };
+
+export interface SkillCollection {
+  id: string;
+  name: string;
+  description: string | null;
+  skill_ids: string[];
+  updated_at: string;
+}
+
+export const getSkillCenterLocalizations = () =>
+  invoke<SkillLocalization[]>("get_skill_center_localizations");
+
+export const saveSkillCenterLocalizations = (items: SaveSkillLocalization[]) =>
+  invoke<{ saved: number }>("save_skill_center_localizations", { items });
+
+export const listSkillCollections = () =>
+  invoke<SkillCollection[]>("list_skill_collections");
+
+export const saveSkillCollection = (input: {
+  id?: string;
+  name: string;
+  description?: string;
+  ordered_skill_ids: string[];
+}) => invoke<SkillCollection>("save_skill_collection", { input });
+
+export const deleteSkillCollection = (collectionId: string) =>
+  invoke<void>("delete_skill_collection", { collectionId });
+
+export const addSkillsToCollections = (skillIds: string[], collectionIds: string[]) =>
+  invoke<void>("add_skills_to_collections", { skillIds, collectionIds });
+
+export const reorderCollectionSkills = (collectionId: string, orderedSkillIds: string[]) =>
+  invoke<void>("reorder_collection_skills", { collectionId, orderedSkillIds });
+
+export const identifySkillSources = (repositoryUrls: string[]) =>
+  invoke<IdentifySkillSourcesResult>("identify_skill_sources", { repositoryUrls });
+
+export const setSkillSourceOrigin = (skillIds: string[], repositoryUrl: string) =>
+  invoke<{ saved: number }>("set_skill_source_origin", { skillIds, repositoryUrl });
+
+export const installSkillsToProject = (
+  projectPath: string,
+  skillIds: string[],
+  conflictPolicy: "cancel" | "keep" | "replace",
+) => invoke<SkillCenterInstallResult>("install_skills_to_project", {
+  projectPath,
+  skillIds,
+  conflictPolicy,
+});
+
+export const prepareSkillCenterInvocation = (
+  projectPath: string,
+  orderedItems: InvocationSelectionItem[],
+  taskText: string,
+) => invoke<InvocationDraft>("prepare_skill_center_invocation", {
+  projectPath,
+  orderedItems,
+  taskText,
+});
 
 export const getSkillsForPreset = (presetId: string) =>
   invoke<ManagedSkill[]>("get_skills_for_preset", {

@@ -1,0 +1,12 @@
+interface:
+  display_name: "中文技能中心"
+  short_description: "用中文浏览、分组、安装并组合调用 Codex 技能"
+  default_prompt: "打开中文技能中心，连接当前项目并让我选择要调用的技能。"
+policy:
+  allow_implicit_invocation: false
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "codex-chinese-skill-center"
+      description: "中文技能中心本地 MCP Apps 服务"
+      transport: "stdio"

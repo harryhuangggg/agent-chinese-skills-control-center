@@ -1,0 +1,26 @@
+{
+  "name": "codex-chinese-skill-center",
+  "version": "0.1.0",
+  "description": "中文技能目录、来源分组、项目安装和多技能调用面板。",
+  "author": { "name": "Codex Chinese Skill Center contributors" },
+  "homepage": "https://github.com/xingkongliang/skills-manager",
+  "repository": "https://github.com/xingkongliang/skills-manager",
+  "license": "MIT",
+  "keywords": ["codex", "skills", "chinese", "mcp-apps"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Codex 中文技能中心",
+    "shortDescription": "用中文浏览、安装和组合调用 Codex 技能",
+    "longDescription": "扫描现有 Codex 技能，以中文名称、用途、调用场景和来源仓库展示；支持技能组、多选排序、项目级安装以及向当前任务发送多个 $skill。",
+    "developerName": "Codex Chinese Skill Center contributors",
+    "category": "Developer Tools",
+    "capabilities": ["Read", "Write"],
+    "websiteURL": "https://github.com/xingkongliang/skills-manager",
+    "defaultPrompt": [
+      "打开中文技能中心并连接当前项目。",
+      "从技能中心选择多个技能来完成当前任务。"
+    ],
+    "brandColor": "#215C49"
+  }
+}

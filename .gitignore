@@ -8,6 +8,9 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+.npm-cache/
+.tools/
+dist-mcp/
 dist
 dist-ssr
 *.local
@@ -36,4 +39,5 @@ docs
 reference
 CLAUDE.md
 .loop-log
+.superpowers/
 

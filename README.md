@@ -1,277 +1,176 @@
-<p align="center">
-  <img src="assets/icon.png" width="80" />
-</p>
+# Codex 中文技能中心
 
-<h1 align="center">Skills Manager</h1>
+基于 [xingkongliang/skills-manager](https://github.com/xingkongliang/skills-manager) 扩展的 Windows 桌面技能管理器与 Codex 插件。
 
-<p align="center">
-  One app to manage AI agent skills across all your coding tools.
-</p>
+它解决的问题很直接：当本机安装了大量 Codex Skill 后，英文名称和零散目录很难浏览，来源仓库不清楚，多个技能也不方便组合调用。本项目把技能整理成中文目录，并把“浏览、分组、安装到项目、按顺序多选调用”连成一个流程。
 
-<p align="center">
-  🎬 <a href="https://www.youtube.com/watch?v=wfbCrfNASVU">Video intro (YouTube)</a>
-  &nbsp;·&nbsp;
-  <a href="https://www.bilibili.com/video/BV1845F6REUu/">视频介绍 (Bilibili)</a>
-</p>
+## 项目目标与使用场景
 
-<p align="center">
-  <a href="./README.zh-CN.md">中文说明</a>
-  &nbsp;·&nbsp;
-  <a href="https://x.com/JayTL00">@JayTL00 on X</a>
-  &nbsp;·&nbsp;
-  <a href="https://buymeacoffee.com/jaytl">Buy me a coffee</a>
-</p>
+- 用“中文名称 + 真实 `$skill` 调用名”展示技能，快速看懂每个 Skill 的实际作用。
+- 保留来源仓库、仓库内路径和原网页，方便确认技能从哪里下载。
+- 允许用户建立跨仓库的个性化分类，并选择整个分类、多个分类或单个 Skill。
+- 将所选 Skill 安装到当前项目的 `.agents/skills/`，而不是影响其他项目。
+- 在 Codex 中按用户排列的顺序展开并调用多个真实 Skill。
 
-<p align="center">
-  <a href="https://trendshift.io/repositories/23290?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-23290" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/23290" alt="xingkongliang%2Fskills-manager | Trendshift" width="250" height="55"/></a>
-</p>
+适合已经安装较多 Agent Skill、需要按项目管理技能，或经常组合多个 Skill 完成设计、开发、测试与文档任务的 Codex 用户。
 
-<p align="center">
-  <img src="assets/demo/library.png" width="800" alt="Skills Manager Library" />
-</p>
+## 主要功能
 
-<p align="center"><strong>Install Skills — Marketplace</strong></p>
-<p align="center"><img src="assets/demo/install-skills.png" width="800" alt="Install Skills Marketplace" /></p>
+### 中文技能目录
 
-<p align="center"><strong>Global Workspace</strong></p>
-<p align="center"><img src="assets/demo/global-workspace.png" width="800" alt="Global Workspace" /></p>
+- 扫描用户级、项目级、插件级和 Skills Manager 中的技能。
+- 显示中文名称、真实调用名、具体用途、1–4 个调用场景、原始说明和安装状态。
+- 中文信息保存在 SQLite 覆盖层，不修改原始 `SKILL.md`。
+- 自动生成与人工编辑分开记录；源内容变化后会提示重新优化，不会覆盖人工内容。
+- 搜索可匹配中文名、英文名、调用名、用途和场景。
 
-<p align="center"><strong>Agent Workspace</strong></p>
-<p align="center"><img src="assets/demo/agent-workspace.png" width="800" alt="Agent Workspace" /></p>
+### 来源分组与个性化分类
 
-<p align="center"><strong>Project Workspace</strong></p>
-<p align="center"><img src="assets/demo/project-workspace.png" width="800" alt="Project Workspace" /></p>
+- 按下载地址对应的来源仓库展示 Skill。
+- 来源仓库只表示“从哪里来”，不会被误当作可调用分类。
+- 用户可以建立单层个性化分类，同一个 Skill 可加入多个分类。
+- 支持调整分类内顺序、跨来源批量加入，以及删除分类但保留技能。
 
-<p align="center"><strong>Backup & Multi-Device Sync</strong></p>
-<p align="center"><img src="assets/demo/backup.png" width="800" alt="Backup and multi-device sync" /></p>
+### 多选与整类调用
 
-<p align="center"><strong>Settings</strong></p>
-<p align="center"><img src="assets/demo/settings.png" width="800" alt="Settings" /></p>
+- 可混合选择“分类 A → 单个 Skill → 分类 B”。
+- 分类在发送前才展开成真实 `$skill` 列表。
+- 重复 Skill 按第一次出现的位置去重。
+- 空分类、失效 Skill 或缺失 Skill 会阻止调用并给出明确原因。
+- Codex MCP 面板可以保留选择顺序，并将最终消息发送回当前任务。
 
-## Features
+### 当前项目安装
 
-- **Unified skill library** — Install skills from Git repos, local folders, `.zip` / `.skill` archives, or the [skills.sh](https://skills.sh) marketplace. Everything goes into one central repo, which defaults to `~/.skills-manager` and can be customized in **Settings**.
-- **Marketplace + AI search** — Browse popular skills from the marketplace, run keyword search, or enable SkillsMP AI search with your API key.
-- **Presets** — Group skills into named presets. In any workspace, click a preset pill to instantly activate or deactivate all its skills for the current agent scope. The sidebar lists all presets for quick access.
-- **Global Workspace** — Each agent gets its own page listing every skill in its global folder — including ones installed outside Skills Manager — so the view always reflects what the agent actually sees. Add or remove skills per agent, or use the All Agents overview to manage every installed agent at once.
-- **Project Workspaces** — View and manage project-local skill folders for supported agents, compare them with your central library, and sync changes in either direction. Supports nested skill directories and per-agent assignment when exporting.
-- **Linked Workspaces** — Point to any directory as a skills root — useful for skills that live outside the default agent paths. Managed as a standalone workspace without participating in global preset sync.
-- **Multi-tool sync** — Sync skills to any supported tool via symlink or copy with a single click. Every skill card shows an agent icon badge per enabled agent — click a badge to install or remove that skill for that agent right from the card, with the badge reflecting live sync state.
-- **Add from Library sheet** — In any workspace, click **+ Add Skills** to open a unified picker: search your central library, toggle target agents with always-visible chips (with select-all/clear), and batch-add multiple skills in one click.
-- **Batch operations** — Multi-select skills for bulk enable/disable, export, or delete. Project Workspaces also support bulk enable/disable for project-local skills.
-- **Skill tagging and filters** — Tag skills, use tags to group similar skills, and filter by source or tag — including an **Untagged** pill to quickly find skills missing labels.
-- **Update tracking** — Check for upstream updates on Git-based skills; re-import local ones.
-- **Skill preview and source inspection** — Read `SKILL.md` / `README.md`, inspect source metadata, and compare local content with the upstream version inside the app.
-- **Custom tools** — Add your own agents/tools with custom skills directories, or override the default path for any built-in tool.
-- **Backup & multi-device sync** — Connect a private GitHub repository with one sign-in (or any Git remote), and the app backs your library up automatically and keeps all connected devices in sync. Merges are skill-aware — a rename on one machine combines cleanly with an edit on another — and true conflicts never block: your local version stays put until you choose keep mine / use remote / keep both. Snapshot versions are restorable at any time.
-- **Activity log & Export Logs** — Install / remove / update / sync operations are recorded locally. Use **Settings → Export Logs** to bundle recent logs and activity history into a single zip for easier issue reports.
-- **Flexible app settings** — Configure repo path, sync mode, theme, text size, language, tray behavior, proxy, Git remote, update checks, and the order agents appear throughout the app — all in one place.
+- 只向已连接项目的 `.agents/skills/` 写入完整副本，不使用 Windows 符号链接。
+- 安装前检查路径穿越、外部链接、体积、重名和本地修改。
+- 使用临时目录校验后再替换，失败时不留下半成品。
+- 创建 `.skill-center/skills.lock.json`，记录来源、版本、哈希、安装路径和本地化版本。
+- 合并 `agents/openai.yaml` 中的中文显示名与简介，并保留原有图标、颜色和调用配置。
 
-## Core Concepts
+### Codex 插件与 MCP 工具
 
-<p align="center">
-  <img src="assets/diagram-concept-map.png" width="640" alt="Concept map: Library, Preset, Global Workspace, Project Workspace, Agent" />
-</p>
+插件位于 `.codex-plugin/`，MCP 配置位于 `.mcp.json`。当前提供：
 
-- **Presets are reusable skill groups** — A preset is a named collection of skills. Activate a preset in any workspace to add all its skills to the selected agents; deactivate to remove them. Applying a preset is a one-time copy — not a live sync.
-- **Global Workspace manages per-agent global skills** — Each installed agent has its own global skills folder (e.g. `~/.claude/skills/` for Claude Code). Each agent page lists everything in that folder — even skills installed without Skills Manager — so you can add, remove, or adopt them; the All Agents overview manages every agent at once.
-- **Project Workspaces are project-local skill sets** — A project workspace manages the skills that live inside a specific project (e.g. `<project>/.claude/skills/`). Skills added here only apply to that project.
-- **Tags are for grouping and filtering** — Use tags to label similar skills, then filter by tag to find the subset you want quickly.
-- **Batch control works everywhere** — Multi-select skills in any workspace for bulk operations.
+- `open_skill_center(project_path)`
+- `list_skills(project_path)`
+- `save_localizations(request_id, items)`
+- `install_skills(project_path, skill_ids, conflict_policy)`
+- `prepare_invocation(project_path, ordered_items, task_text)`
+- `get_update_status(project_path)`
 
-## Quick Start
+自动中文优化使用服务端签发的一次性请求，只允许保存当前候选 Skill、对应内容哈希和新版质量格式，避免错误覆盖其他记录。
 
-1. Install skills from local folders, Git repositories, archives, or the marketplace. If you have a SkillsMP API key, you can also turn on AI search.
-2. Open **Global Workspace** from the sidebar and pick an agent (e.g. Claude Code).
-3. Click a **Preset** pill to activate its skills for that agent, or use **+ Add Skills** to pick from your library and toggle target agents inline. Active presets show a ✓; partial installs show a count badge.
-4. To manage project-local skills, open a **Project Workspace** and use the same preset pills or the **+ Add Skills** picker with its multi-agent target selector.
-5. Configure agent paths, custom tools, theme, language, proxy, and Git preferences in **Settings**.
-6. If you want history or multi-machine sync, open **Backup** in the sidebar and click **Sign in with GitHub** — backup and cross-device sync run automatically from then on.
+### 上游 Skills Manager 能力
 
-## Backup & Multi-Device Sync
+本项目保留上游的中央技能库、全局/项目工作区、Preset、标签、批量操作、Git 来源更新、多 Agent 同步、备份与多设备同步等功能。
 
-The **Backup** page (sidebar) keeps your skill library versioned in a Git repository. One device gets versioned backup with restorable snapshots; several devices connected to the same repository stay in sync with each other automatically. The remote stays a plain Git repository — you can `git clone` it anywhere, no lock-in.
+## 技术说明
 
-### Connect
+| 层 | 技术 |
+|---|---|
+| 桌面界面 | React 19、TypeScript、Vite、Tailwind CSS |
+| 桌面运行时 | Tauri 2 |
+| 本地后端 | Rust |
+| 数据存储 | SQLite（`rusqlite` / Node SQLite） |
+| Codex 连接 | 本地 STDIO MCP Server + MCP Apps UI |
+| 国际化 | react-i18next |
 
-- **Sign in with GitHub** (recommended): an 8-digit device-flow sign-in creates a private `skills-manager-backup` repository for you. The token is stored in the OS keychain — never in files or the repo config.
-- **Advanced**: paste any Git URL (HTTPS + PAT, SSH, self-hosted) under **Settings → Git Sync Configuration**.
-- On a new machine with an empty library, the first launch asks: **start fresh, or restore from a backup?**
+主要目录：
 
-### How syncing works
+```text
+.codex-plugin/       Codex 插件清单
+mcp-server/          MCP 服务、调用协议和嵌入式面板
+skills/              插件附带的 Codex Skill
+src/                 React 桌面界面
+src-tauri/           Rust 后端、SQLite、安装与扫描逻辑
+scripts/             构建和发布辅助脚本
+```
 
-- **Automatic**: local changes are committed and pushed in the background a couple of minutes after you stop editing; updates pushed by your other devices are merged in and pushed back automatically. **Back Up Now** is always available for an immediate run, and every backup in the history shows which device made it.
-- **Skill-aware merging**: changes are merged per skill, not per text line — renaming a skill on one machine combines cleanly with editing its content on another.
-- **Conflicts never block or overwrite**: if the same skill was edited on two devices at once, everything else syncs normally while that skill keeps your local version and appears under **Needs attention** (also badged on its card in the Library). Pick **keep mine / use remote / keep both** — a safety snapshot is taken before any choice is applied, so every decision is undoable.
-- **Snapshots & restore**: manual backups create snapshot versions; open the Backup page history to restore any of them. A restore first saves the current state as its own snapshot.
+## 安装与开发
 
-### What's included
+### 环境要求
 
-Skills, tags, presets, and per-agent skill toggles are backed up. Secrets (API keys, tokens, proxy settings) and machine-specific wiring never leave the machine. Skills over 100 MB stay local and are excluded from backup automatically (labeled on the Backup page). The SQLite database is not in Git — it stores metadata that is rebuilt from the skill files.
+- Windows 10/11（当前首要支持平台）
+- Node.js 18 或更高版本
+- Rust 工具链
+- Visual Studio Build Tools 的 C++ 桌面开发组件
+- Tauri 2 所需的 WebView2 与系统依赖
 
-### Disconnecting
-
-The Backup page offers three levels: **disconnect this machine** (other devices and remote data untouched), **revoke the GitHub authorization**, or **delete the remote backup** entirely (routed through GitHub's own type-the-name confirmation).
-
-## Supported Tools
-
-Cursor · Claude Code · Codex · Grok · OpenCode · Amp · Kilo Code · Roo Code · Goose · Gemini CLI · GitHub Copilot · Windsurf · TRAE IDE · Antigravity · Clawdbot · Droid
-
-You can also add custom tools in **Settings** and manage their skills the same way.
-
-## In-App Help
-
-The **Help** button in **Settings** mirrors the current product flow: recommended workflows, presets, skill installation, the Library (with the Untagged filter and per-card delete), the Global Workspace and the **+ Add Skills** sheet, Project Workspaces with the multi-agent target picker, backup & multi-device sync, and environment-level settings (including Export Logs for issue reports). It is intended as the in-app version of this quick-start guide.
-
-## Tech Stack
-
-| Layer | Tech |
-|-------|------|
-| Frontend | React 19, TypeScript, Vite, Tailwind CSS |
-| Desktop | Tauri 2 |
-| Backend | Rust |
-| Storage | SQLite (`rusqlite`) |
-| i18n | react-i18next |
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js 18+
-- Rust toolchain
-- [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS
-
-### Development
+### 安装依赖
 
 ```bash
 npm install
+```
+
+### 启动桌面开发版
+
+```bash
 npm run tauri:dev
 ```
 
-### CLI
-
-The repository includes an agent-friendly CLI built on the same Rust shared core used by the desktop app. Both the CLI and the desktop app go through the same SQLite database, central library, and sync engine.
+### 单独启动 MCP Server
 
 ```bash
-# Repository / library overview
-npm run cli -- repo status
-npm run cli -- skills list
-npm run cli -- skills show db
-
-# Install skills (default: enter library only — does NOT sync to agents)
-npm run cli -- skills install ./my-skill                       # local path
-npm run cli -- skills install https://github.com/foo/bar.git   # git URL
-npm run cli -- skills install vercel-labs/agent-skills@react-best-practices  # skills.sh
-npm run cli -- skills install foo/bar --sync                   # add to active preset + sync to agents
-
-# Update / check from upstream (git skills re-clone, local skills re-import source)
-npm run cli -- skills update --all
-npm run cli -- skills check --all
-
-# Search the skills.sh marketplace (no API key needed)
-npm run cli -- skills search react --limit 5
-
-# Remove (--yes required; --dry-run available)
-npm run cli -- skills remove <ref> --dry-run
-npm run cli -- skills remove <ref> --yes
-
-# Enable / disable skills by changing preset membership
-npm run cli -- presets add-skill <preset> <ref>
-npm run cli -- presets remove-skill <preset> <ref>
-
-# Sync the active preset out to enabled agents
-npm run cli -- skills sync --dry-run
-npm run cli -- skills sync --tool claude_code
-
-# Adopt skills that already exist in an agent directory (e.g. ~/.claude/skills/)
-npm run cli -- skills adopt ~/.claude/skills --dry-run
-npm run cli -- skills adopt ~/.claude/skills
-
-# Tag
-npm run cli -- skills tag add <ref> web frontend
-npm run cli -- skills tag list
-
-# Presets
-npm run cli -- presets list
-npm run cli -- presets preview Default
-npm run cli -- presets apply Default
-npm run cli -- presets add-skill <preset> <skill>
-npm run cli -- presets remove-skill <preset> <skill>
-
-# Export one skill to an arbitrary directory (one-shot copy, not managed)
-npm run cli -- skills export db --dest ~/.claude/skills/db
-
-# Git-backed skills repo
-npm run cli -- git status
-npm run cli -- git pull
-npm run cli -- git commit -m "chore: update skills"
+npm run mcp:skill-center
 ```
 
-Available command groups:
-- `repo` — inspect or change the configured base directory
-- `tools` — list detected tool targets and paths
-- `skills` — manage skills in the central library (`list / show / install / update / check / remove / enable / disable / sync / search / adopt / tag / export`)
-- `presets` — list presets, preview / apply, add or remove skills from a preset
-- `git` — operate on the git-backed `skills/` repository (`clone`, `pull`, `push`, `commit`, `versions`, `restore`)
-
-Extra flags:
-- `--skills-root <path>` — operate on a cloned/exported skills repo directly instead of the local app default. The manager's state (DB, presets, cache, logs) lives in `~/.skills-manager/external/<name>-<hash>/`, namespaced by the canonical path of the skills root, so the external checkout itself stays clean.
-- `--json` — machine-readable output for scripts/agents
+### 运行检查
 
 ```bash
-npm run -s cli -- --skills-root /path/to/my-skills --json skills list
+npm run lint
+npm run test:skill-center
+npm run build
 ```
 
-#### Install the binary on PATH
-
-Agents and scripts that invoke `skills-manager-cli` directly (without `npm run`) need the binary on PATH. Install it with:
-
-```bash
-npm run cli:install
-# equivalent to:
-# cargo install --path src-tauri --bin skills-manager-cli --locked --force
-```
-
-This drops the binary at `~/.cargo/bin/skills-manager-cli`. Re-run after pulling updates to refresh it.
-
-#### Concurrent use with the desktop app
-
-The CLI and desktop app share the same SQLite database. SQLite serializes writes safely, but the running app does not auto-refresh its in-memory caches when the CLI mutates state — restart or trigger a manual refresh in the app after `presets apply`, `git pull`, or other CLI write operations.
-
-### Build
+### 构建 Windows 安装包
 
 ```bash
 npm run tauri:build
-npm run cli:build
 ```
 
-## Troubleshooting
+Tauri 会在 `src-tauri/target/release/bundle/` 下生成对应安装包。`dist/`、`node_modules/` 和编译缓存不应提交到 Git。
 
-### macOS: Gatekeeper blocks the app on first launch
+## 使用方法
 
-Skills Manager is ad-hoc signed but not notarized (no paid Apple Developer ID), so macOS Gatekeeper will warn the first time you open it.
+1. 启动桌面技能中心，确认本机技能已经扫描出来。
+2. 在 Codex 中启用本仓库的个人插件，并连接当前项目的绝对路径。
+3. 在“中文技能中心”查看技能来源、中文说明和安装状态。
+4. 新建个性化分类，或直接搜索并选择一个或多个 Skill。
+5. 调整“已选技能与调用顺序”。分类会在预览中展开并去重。
+6. 如当前项目缺少技能，先点击“添加缺失技能到项目”。
+7. 确认后调用所选，Codex 会收到真实 `$skill` 列表和任务描述。
 
-<p align="center">
-  <img src="assets/CleanShot_20260530_093302@2x.png" width="320" alt="macOS Gatekeeper warning: Apple could not verify skills-manager.app is free of malware" />
-</p>
+### 输入输出示例
 
-- **"Apple could not verify … is free of malware"** or **"App can't be opened because it is from an unidentified developer"** (releases from v1.20.0 onward) — On macOS 15 (Sequoia) the dialog above only offers **Move to Trash** / **Done**: click **Done**, then open **System Settings → Privacy & Security** and click **Open Anyway** (it appears after the first blocked launch). On older macOS you can instead right-click the app in Finder and choose **Open**, then confirm in the dialog.
-- **"App is damaged and can't be opened"** (releases up to and including v1.19.0) — Run this in Terminal, then open the app again:
+选择内容：
 
-  ```bash
-  xattr -cr /Applications/skills-manager.app
-  ```
+```text
+分类：前端设计
+单个 Skill：webapp-testing
+任务：重新设计当前页面并验证主要交互
+```
 
-  Replace the path with wherever you placed the `.app` file if it's not in `/Applications`.
+发送给 Codex 的结果示例：
 
-## Star History
+```text
+$frontend-design $impeccable $webapp-testing
 
-<p align="center">
-  <a href="https://github.com/xingkongliang/star-history-svg">
-    <img src="assets/star-history.svg" width="800" alt="Star History chart for xingkongliang/skills-manager" />
-  </a>
-</p>
+重新设计当前页面并验证主要交互
+```
+
+分类名称不会发送给 Codex，只有展开后的真实 Skill 调用名会发送。
+
+## 数据与安全边界
+
+- MCP 本地接口只监听本机，项目路径必须先连接并重新校验。
+- 长期凭据不写入仓库；本机数据库、API Key、Token 和环境变量不得提交。
+- 项目安装只写入已确认项目内部的 `.agents/skills/` 和 `.skill-center/`。
+- 自动本地化不会覆盖状态为 `edited` 的人工中文内容。
+
+## 上游与致谢
+
+本项目是在 MIT 许可的 [Skills Manager](https://github.com/xingkongliang/skills-manager) 基础上开发，保留了上游的桌面技能管理能力，并新增 Codex 中文目录、个性化分类、项目安装和多选调用流程。
 
 ## License
 
-MIT
+本项目沿用上游的 [MIT License](LICENSE)。发布派生版本时须保留原许可证与版权声明。

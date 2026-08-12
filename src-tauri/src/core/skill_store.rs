@@ -1,8 +1,11 @@
 use anyhow::Result;
 use rusqlite::{params, Connection};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
+
+use crate::core::skill_collection::{InvocationSelectionItem, SkillCollectionRecord};
 
 use super::audit_log::{AuditDraft, AuditEntry, MAX_ENTRIES as AUDIT_MAX_ENTRIES};
 use super::crypto;
@@ -13,6 +16,69 @@ const SENSITIVE_KEYS: &[&str] = &["proxy_url", "git_backup_remote_url"];
 pub struct SkillStore {
     conn: Mutex<Connection>,
     secret_key: [u8; 32],
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SkillLocalizationRecord {
+    pub skill_id: String,
+    pub zh_name: String,
+    pub zh_summary: String,
+    pub use_cases: Vec<String>,
+    pub status: String,
+    pub source_hash: Option<String>,
+    pub quality_version: i64,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkillSourceOriginRecord {
+    pub skill_id: String,
+    pub repo_url: String,
+    pub repo_path: Option<String>,
+    pub detection_method: String,
+    pub confidence: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SaveSkillLocalization {
+    pub skill_id: String,
+    pub zh_name: String,
+    pub zh_summary: String,
+    #[serde(default)]
+    pub use_cases: Vec<String>,
+    #[serde(default = "default_localization_status")]
+    pub status: String,
+    pub source_hash: Option<String>,
+    #[serde(default = "default_localization_quality_version")]
+    pub quality_version: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InvocationDraftRecord {
+    pub id: String,
+    pub project_path: String,
+    #[serde(default)]
+    pub ordered_items: Vec<InvocationSelectionItem>,
+    pub ordered_skill_ids: Vec<String>,
+    pub invoke_names: Vec<String>,
+    pub task_text: String,
+    pub message: String,
+    #[serde(default)]
+    pub missing_collection_ids: Vec<String>,
+    #[serde(default)]
+    pub missing_skill_ids: Vec<String>,
+    #[serde(default)]
+    pub empty_collection_ids: Vec<String>,
+    pub created_at: String,
+}
+
+fn default_localization_status() -> String {
+    "generated".to_string()
+}
+
+fn default_localization_quality_version() -> i64 {
+    1
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1379,6 +1445,608 @@ impl SkillStore {
                 .collect::<rusqlite::Result<Vec<_>>>()?
         };
         Ok(rows)
+    }
+
+    // ── Chinese skill center overlay ──
+
+    pub fn get_skill_localizations(&self) -> Result<Vec<SkillLocalizationRecord>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT skill_id, zh_name, zh_summary, use_cases_json, status, source_hash, quality_version, updated_at
+             FROM localizations ORDER BY zh_name",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let use_cases_json: String = row.get(3)?;
+            Ok(SkillLocalizationRecord {
+                skill_id: row.get(0)?,
+                zh_name: row.get(1)?,
+                zh_summary: row.get(2)?,
+                use_cases: serde_json::from_str(&use_cases_json).unwrap_or_default(),
+                status: row.get(4)?,
+                source_hash: row.get(5)?,
+                quality_version: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        })?;
+        Ok(rows.filter_map(|row| row.ok()).collect())
+    }
+
+    pub fn save_skill_localizations(&self, items: &[SaveSkillLocalization]) -> Result<usize> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        {
+            let mut statement = tx.prepare(
+                "INSERT INTO localizations
+                   (skill_id, zh_name, zh_summary, use_cases_json, status, source_hash, quality_version, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(skill_id) DO UPDATE SET
+                   zh_name=CASE
+                     WHEN localizations.status='edited' AND excluded.status!='edited'
+                       THEN localizations.zh_name
+                     ELSE excluded.zh_name
+                   END,
+                   zh_summary=CASE
+                     WHEN localizations.status='edited' AND excluded.status!='edited'
+                       THEN localizations.zh_summary
+                     ELSE excluded.zh_summary
+                   END,
+                   use_cases_json=CASE
+                     WHEN localizations.status='edited' AND excluded.status!='edited'
+                       THEN localizations.use_cases_json
+                     ELSE excluded.use_cases_json
+                   END,
+                   status=CASE
+                     WHEN localizations.status='edited' AND excluded.status!='edited'
+                       THEN localizations.status
+                     ELSE excluded.status
+                   END,
+                   quality_version=CASE
+                     WHEN localizations.status='edited' AND excluded.status!='edited'
+                       THEN localizations.quality_version
+                     ELSE excluded.quality_version
+                   END,
+                   source_hash=excluded.source_hash,
+                   updated_at=excluded.updated_at",
+            )?;
+            for item in items {
+                if item.skill_id.trim().is_empty()
+                    || item.zh_name.trim().is_empty()
+                    || item.zh_summary.trim().is_empty()
+                {
+                    anyhow::bail!("skill_id, zh_name and zh_summary are required");
+                }
+                if !matches!(item.status.as_str(), "generated" | "edited" | "stale") {
+                    anyhow::bail!("invalid localization status: {}", item.status);
+                }
+                if item.quality_version < 1 {
+                    anyhow::bail!("quality_version must be at least 1");
+                }
+                statement.execute(params![
+                    item.skill_id,
+                    item.zh_name,
+                    item.zh_summary,
+                    serde_json::to_string(&item.use_cases)?,
+                    item.status,
+                    item.source_hash,
+                    item.quality_version,
+                    chrono::Utc::now().to_rfc3339(),
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(items.len())
+    }
+
+    pub fn get_skill_source_origins(&self) -> Result<Vec<SkillSourceOriginRecord>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT skill_id, repo_url, repo_path, detection_method, confidence, updated_at
+             FROM skill_source_origins ORDER BY repo_url, repo_path",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(SkillSourceOriginRecord {
+                skill_id: row.get(0)?,
+                repo_url: row.get(1)?,
+                repo_path: row.get(2)?,
+                detection_method: row.get(3)?,
+                confidence: row.get(4)?,
+                updated_at: row.get(5)?,
+            })
+        })?;
+        Ok(rows.filter_map(|row| row.ok()).collect())
+    }
+
+    pub fn list_skill_collections(&self) -> Result<Vec<SkillCollectionRecord>> {
+        let conn = self.conn.lock().unwrap();
+        let mut statement = conn.prepare(
+            "SELECT id, name, description, skill_ids_json, updated_at
+             FROM collections ORDER BY lower(name), id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            let skill_ids_json: String = row.get(3)?;
+            Ok(SkillCollectionRecord {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                description: row.get(2)?,
+                skill_ids: serde_json::from_str(&skill_ids_json).unwrap_or_default(),
+                updated_at: row.get(4)?,
+            })
+        })?;
+        Ok(rows.filter_map(|row| row.ok()).collect())
+    }
+
+    pub fn save_skill_collection(&self, collection: &SkillCollectionRecord) -> Result<()> {
+        let name = collection.name.trim();
+        if name.is_empty() {
+            anyhow::bail!("collection name is required");
+        }
+        let conn = self.conn.lock().unwrap();
+        let duplicate: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM collections
+             WHERE lower(trim(name))=lower(trim(?1)) AND id<>?2",
+            params![name, collection.id],
+            |row| row.get(0),
+        )?;
+        if duplicate > 0 {
+            anyhow::bail!("collection name already exists");
+        }
+        conn.execute(
+            "INSERT INTO collections (id, name, description, skill_ids_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET
+               name=excluded.name,
+               description=excluded.description,
+               skill_ids_json=excluded.skill_ids_json,
+               updated_at=excluded.updated_at",
+            params![
+                collection.id,
+                name,
+                collection.description,
+                serde_json::to_string(&collection.skill_ids)?,
+                collection.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_skill_collection(&self, collection_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM collections WHERE id=?1", params![collection_id])?;
+        Ok(())
+    }
+
+    pub fn add_skills_to_collections(
+        &self,
+        skill_ids: &[String],
+        collection_ids: &[String],
+    ) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let mut collections = Vec::new();
+        for collection_id in collection_ids {
+            let json = tx.query_row(
+                "SELECT skill_ids_json FROM collections WHERE id=?1",
+                params![collection_id],
+                |row| row.get::<_, String>(0),
+            )?;
+            collections.push((collection_id, serde_json::from_str::<Vec<String>>(&json)?));
+        }
+        let now = chrono::Utc::now().to_rfc3339();
+        for (collection_id, mut existing) in collections {
+            let mut seen: HashSet<String> = existing.iter().cloned().collect();
+            for skill_id in skill_ids {
+                if seen.insert(skill_id.clone()) {
+                    existing.push(skill_id.clone());
+                }
+            }
+            tx.execute(
+                "UPDATE collections SET skill_ids_json=?1, updated_at=?2 WHERE id=?3",
+                params![serde_json::to_string(&existing)?, now, collection_id],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn reorder_collection_skills(
+        &self,
+        collection_id: &str,
+        ordered_skill_ids: &[String],
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let current_json: String = conn.query_row(
+            "SELECT skill_ids_json FROM collections WHERE id=?1",
+            params![collection_id],
+            |row| row.get(0),
+        )?;
+        let current: Vec<String> = serde_json::from_str(&current_json)?;
+        let current_set: HashSet<&str> = current.iter().map(String::as_str).collect();
+        let ordered_set: HashSet<&str> = ordered_skill_ids.iter().map(String::as_str).collect();
+        if current_set != ordered_set || current.len() != ordered_skill_ids.len() {
+            anyhow::bail!("reordered skills must contain exactly the current collection members");
+        }
+        conn.execute(
+            "UPDATE collections SET skill_ids_json=?1, updated_at=?2 WHERE id=?3",
+            params![
+                serde_json::to_string(ordered_skill_ids)?,
+                chrono::Utc::now().to_rfc3339(),
+                collection_id,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn replace_verified_skill_source_origins(
+        &self,
+        items: &[SkillSourceOriginRecord],
+    ) -> Result<usize> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        {
+            let mut statement = tx.prepare(
+                "INSERT INTO skill_source_origins
+                   (skill_id, repo_url, repo_path, detection_method, confidence, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(skill_id) DO UPDATE SET
+                   repo_url=excluded.repo_url,
+                   repo_path=excluded.repo_path,
+                   detection_method=excluded.detection_method,
+                   confidence=excluded.confidence,
+                   updated_at=excluded.updated_at",
+            )?;
+            for item in items {
+                if item.confidence != "verified" {
+                    anyhow::bail!("only verified source origins may be persisted");
+                }
+                statement.execute(params![
+                    item.skill_id,
+                    item.repo_url,
+                    item.repo_path,
+                    item.detection_method,
+                    item.confidence,
+                    item.updated_at,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(items.len())
+    }
+
+    pub fn save_invocation_draft(&self, draft: &InvocationDraftRecord) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO invocation_drafts
+               (id, project_path, ordered_items_json, ordered_skill_ids_json, invoke_names_json,
+                task_text, message, missing_collection_ids_json, missing_skill_ids_json,
+                empty_collection_ids_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                draft.id,
+                draft.project_path,
+                serde_json::to_string(&draft.ordered_items)?,
+                serde_json::to_string(&draft.ordered_skill_ids)?,
+                serde_json::to_string(&draft.invoke_names)?,
+                draft.task_text,
+                draft.message,
+                serde_json::to_string(&draft.missing_collection_ids)?,
+                serde_json::to_string(&draft.missing_skill_ids)?,
+                serde_json::to_string(&draft.empty_collection_ids)?,
+                draft.created_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn latest_invocation_draft(
+        &self,
+        project_path: &str,
+    ) -> Result<Option<InvocationDraftRecord>> {
+        use rusqlite::OptionalExtension;
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT id, project_path, ordered_items_json, ordered_skill_ids_json,
+                    invoke_names_json, task_text, message, missing_collection_ids_json,
+                    missing_skill_ids_json, empty_collection_ids_json, created_at
+             FROM invocation_drafts WHERE project_path=?1 ORDER BY created_at DESC LIMIT 1",
+            params![project_path],
+            |row| {
+                let ordered_items: String = row.get(2)?;
+                let skill_ids: String = row.get(3)?;
+                let invoke_names: String = row.get(4)?;
+                let missing_collections: String = row.get(7)?;
+                let missing: String = row.get(8)?;
+                let empty_collections: String = row.get(9)?;
+                Ok(InvocationDraftRecord {
+                    id: row.get(0)?,
+                    project_path: row.get(1)?,
+                    ordered_items: serde_json::from_str(&ordered_items).unwrap_or_default(),
+                    ordered_skill_ids: serde_json::from_str(&skill_ids).unwrap_or_default(),
+                    invoke_names: serde_json::from_str(&invoke_names).unwrap_or_default(),
+                    task_text: row.get(5)?,
+                    message: row.get(6)?,
+                    missing_collection_ids: serde_json::from_str(&missing_collections)
+                        .unwrap_or_default(),
+                    missing_skill_ids: serde_json::from_str(&missing).unwrap_or_default(),
+                    empty_collection_ids: serde_json::from_str(&empty_collections)
+                        .unwrap_or_default(),
+                    created_at: row.get(10)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+}
+
+#[cfg(test)]
+mod localization_tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn localization_quality_version_round_trips_and_preserves_manual_edits() {
+        let tmp = tempdir().unwrap();
+        let store = SkillStore::new(&tmp.path().join("test.db")).unwrap();
+        let generated = SaveSkillLocalization {
+            skill_id: "skill-1".into(),
+            zh_name: "模型名称".into(),
+            zh_summary: "模型简介".into(),
+            use_cases: vec![],
+            status: "generated".into(),
+            source_hash: Some("generated-hash".into()),
+            quality_version: 2,
+        };
+        store.save_skill_localizations(&[generated]).unwrap();
+        let saved = store.get_skill_localizations().unwrap();
+        assert_eq!(saved[0].quality_version, 2);
+
+        let edited = SaveSkillLocalization {
+            skill_id: "skill-1".into(),
+            zh_name: "人工名称".into(),
+            zh_summary: "人工简介".into(),
+            use_cases: vec!["人工场景".into()],
+            status: "edited".into(),
+            source_hash: Some("edited-hash".into()),
+            quality_version: 1,
+        };
+        store.save_skill_localizations(&[edited]).unwrap();
+        let newer_generated = SaveSkillLocalization {
+            skill_id: "skill-1".into(),
+            zh_name: "新模型名称".into(),
+            zh_summary: "新模型简介".into(),
+            use_cases: vec![],
+            status: "generated".into(),
+            source_hash: Some("newer-generated-hash".into()),
+            quality_version: 2,
+        };
+        store.save_skill_localizations(&[newer_generated]).unwrap();
+
+        let saved = store.get_skill_localizations().unwrap();
+        assert_eq!(saved[0].status, "edited");
+        assert_eq!(saved[0].zh_name, "人工名称");
+        assert_eq!(saved[0].quality_version, 1);
+    }
+
+    #[test]
+    fn generated_localization_does_not_downgrade_edited_status() {
+        let tmp = tempdir().unwrap();
+        let store = SkillStore::new(&tmp.path().join("test.db")).unwrap();
+        let edited = SaveSkillLocalization {
+            skill_id: "skill-1".into(),
+            zh_name: "人工名称".into(),
+            zh_summary: "人工简介".into(),
+            use_cases: vec!["人工场景".into()],
+            status: "edited".into(),
+            source_hash: Some("old".into()),
+            quality_version: 1,
+        };
+        store.save_skill_localizations(&[edited]).unwrap();
+        let generated = SaveSkillLocalization {
+            skill_id: "skill-1".into(),
+            zh_name: "模型名称".into(),
+            zh_summary: "模型简介".into(),
+            use_cases: vec![],
+            status: "generated".into(),
+            source_hash: Some("new".into()),
+            quality_version: 2,
+        };
+        store.save_skill_localizations(&[generated]).unwrap();
+
+        let saved = store.get_skill_localizations().unwrap();
+        assert_eq!(saved[0].status, "edited");
+        assert_eq!(saved[0].zh_name, "人工名称");
+        assert_eq!(saved[0].zh_summary, "人工简介");
+    }
+}
+
+#[cfg(test)]
+mod source_origin_tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn sample_skill(id: &str, central_path: &str) -> SkillRecord {
+        SkillRecord {
+            id: id.into(),
+            name: id.into(),
+            description: None,
+            source_type: "import".into(),
+            source_ref: Some(central_path.into()),
+            source_ref_resolved: None,
+            source_subpath: None,
+            source_branch: None,
+            source_revision: None,
+            remote_revision: None,
+            central_path: central_path.into(),
+            content_hash: Some("hash".into()),
+            enabled: true,
+            created_at: 0,
+            updated_at: 0,
+            status: "ok".into(),
+            update_status: "local_only".into(),
+            last_checked_at: None,
+            last_check_error: None,
+        }
+    }
+
+    #[test]
+    fn verified_source_origins_round_trip_without_changing_install_source() {
+        let temp = tempdir().unwrap();
+        let store = SkillStore::new(&temp.path().join("test.db")).unwrap();
+        let central = temp.path().join("skill-one").to_string_lossy().to_string();
+        store.insert_skill(&sample_skill("skill-one", &central)).unwrap();
+        let origin = SkillSourceOriginRecord {
+            skill_id: "skill-one".into(),
+            repo_url: "https://github.com/anthropics/skills".into(),
+            repo_path: Some("skills/skill-one".into()),
+            detection_method: "content_hash".into(),
+            confidence: "verified".into(),
+            updated_at: "2026-08-09T00:00:00Z".into(),
+        };
+
+        assert_eq!(
+            store
+                .replace_verified_skill_source_origins(&[origin.clone()])
+                .unwrap(),
+            1
+        );
+        assert_eq!(store.get_skill_source_origins().unwrap(), vec![origin]);
+        let skill = store.get_skill_by_id("skill-one").unwrap().unwrap();
+        assert_eq!(skill.source_ref.as_deref(), Some(central.as_str()));
+        assert_eq!(skill.source_ref_resolved, None);
+    }
+
+    #[test]
+    fn suggested_source_origins_are_rejected() {
+        let temp = tempdir().unwrap();
+        let store = SkillStore::new(&temp.path().join("test.db")).unwrap();
+        let item = SkillSourceOriginRecord {
+            skill_id: "skill-one".into(),
+            repo_url: "https://github.com/a/b".into(),
+            repo_path: None,
+            detection_method: "name".into(),
+            confidence: "suggested".into(),
+            updated_at: "2026-08-09T00:00:00Z".into(),
+        };
+        assert!(store
+            .replace_verified_skill_source_origins(&[item])
+            .is_err());
+    }
+}
+
+#[cfg(test)]
+mod skill_collection_tests {
+    use super::*;
+    use crate::core::skill_collection::InvocationSelectionItem;
+    use tempfile::tempdir;
+
+    #[test]
+    fn collections_are_independent_ordered_and_case_insensitively_unique() {
+        let temp = tempdir().unwrap();
+        let store = SkillStore::new(&temp.path().join("test.db")).unwrap();
+        let scenario = ScenarioRecord {
+            id: "existing-scenario".into(),
+            name: "现有预设".into(),
+            description: None,
+            icon: None,
+            sort_order: 0,
+            created_at: 0,
+            updated_at: 0,
+        };
+        store.insert_scenario(&scenario).unwrap();
+
+        let collection = SkillCollectionRecord {
+            id: "design".into(),
+            name: "网页设计".into(),
+            description: Some("设计类技能".into()),
+            skill_ids: vec!["skill-b".into(), "skill-a".into()],
+            updated_at: "2026-08-09T00:00:00Z".into(),
+        };
+        store.save_skill_collection(&collection).unwrap();
+
+        assert_eq!(store.list_skill_collections().unwrap(), vec![collection]);
+        assert!(store
+            .save_skill_collection(&SkillCollectionRecord {
+                id: "duplicate".into(),
+                name: "网页设计".to_uppercase(),
+                description: None,
+                skill_ids: vec![],
+                updated_at: "2026-08-09T00:00:01Z".into(),
+            })
+            .is_err());
+        assert_eq!(store.get_all_scenarios().unwrap().len(), 1);
+        assert_eq!(store.get_all_scenarios().unwrap()[0].id, scenario.id);
+
+        store.delete_skill_collection("design").unwrap();
+        assert!(store.list_skill_collections().unwrap().is_empty());
+        assert_eq!(store.get_all_scenarios().unwrap().len(), 1);
+        assert_eq!(store.get_all_scenarios().unwrap()[0].id, scenario.id);
+    }
+
+    #[test]
+    fn adds_skills_to_multiple_collections_without_duplicates_and_reorders_one_collection() {
+        let temp = tempdir().unwrap();
+        let store = SkillStore::new(&temp.path().join("test.db")).unwrap();
+        for (id, name) in [("one", "一"), ("two", "二")] {
+            store
+                .save_skill_collection(&SkillCollectionRecord {
+                    id: id.into(),
+                    name: name.into(),
+                    description: None,
+                    skill_ids: vec!["existing".into()],
+                    updated_at: "2026-08-09T00:00:00Z".into(),
+                })
+                .unwrap();
+        }
+
+        store
+            .add_skills_to_collections(
+                &["existing".into(), "new".into()],
+                &["one".into(), "two".into()],
+            )
+            .unwrap();
+        store
+            .reorder_collection_skills("one", &["new".into(), "existing".into()])
+            .unwrap();
+
+        let collections = store.list_skill_collections().unwrap();
+        assert_eq!(collections[0].id, "one");
+        assert_eq!(collections[0].skill_ids, vec!["new", "existing"]);
+        assert_eq!(collections[1].id, "two");
+        assert_eq!(collections[1].skill_ids, vec!["existing", "new"]);
+    }
+
+    #[test]
+    fn invocation_draft_round_trips_original_collection_selection_and_expansion_errors() {
+        let temp = tempdir().unwrap();
+        let store = SkillStore::new(&temp.path().join("test.db")).unwrap();
+        let draft = InvocationDraftRecord {
+            id: "draft-one".into(),
+            project_path: "C:/project".into(),
+            ordered_items: vec![
+                InvocationSelectionItem::Collection { id: "design".into() },
+                InvocationSelectionItem::Skill { id: "standalone".into() },
+            ],
+            ordered_skill_ids: vec!["a".into(), "b".into()],
+            invoke_names: vec!["a".into(), "b".into()],
+            task_text: "任务".into(),
+            message: "".into(),
+            missing_collection_ids: vec!["deleted".into()],
+            missing_skill_ids: vec!["missing".into()],
+            empty_collection_ids: vec!["empty".into()],
+            created_at: "2026-08-09T00:00:00Z".into(),
+        };
+
+        store.save_invocation_draft(&draft).unwrap();
+        let saved = store
+            .latest_invocation_draft("C:/project")
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(saved.ordered_items, draft.ordered_items);
+        assert_eq!(saved.ordered_skill_ids, draft.ordered_skill_ids);
+        assert_eq!(saved.missing_collection_ids, vec!["deleted"]);
+        assert_eq!(saved.missing_skill_ids, vec!["missing"]);
+        assert_eq!(saved.empty_collection_ids, vec!["empty"]);
     }
 }
 

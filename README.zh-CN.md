@@ -4,6 +4,8 @@
 
 <h1 align="center">Skills Manager</h1>
 
+> 新增：[Codex 中文技能中心](docs/skill-center.zh-CN.md)——中文技能说明、来源仓库/自定义集合、项目级复制与多技能调用面板。
+
 <p align="center">
   一个应用，统一管理所有 AI 编码工具的 Skills。
 </p>

@@ -17,7 +17,8 @@ use crate::core::{
     repo_lock::RepoLock,
     scanner,
     skill_metadata::{self, is_valid_skill_dir},
-    skill_store::{SkillRecord, SkillStore, SkillTargetRecord},
+    skill_source_origin::{canonical_repository_url, repository_display_name, repository_key},
+    skill_store::{SkillRecord, SkillSourceOriginRecord, SkillStore, SkillTargetRecord},
     sync_engine, sync_metadata,
     timing::should_log_first_or_slow,
 };
@@ -54,11 +55,16 @@ pub struct ManagedSkillDto {
     pub source_subpath: Option<String>,
     pub source_branch: Option<String>,
     pub source_revision: Option<String>,
+    pub repository_url: Option<String>,
+    pub repository_path: Option<String>,
+    pub repository_key: Option<String>,
+    pub repository_name: Option<String>,
     pub remote_revision: Option<String>,
     pub update_status: String,
     pub last_checked_at: Option<i64>,
     pub last_check_error: Option<String>,
     pub central_path: String,
+    pub content_hash: Option<String>,
     pub enabled: bool,
     pub created_at: i64,
     pub updated_at: i64,
@@ -190,10 +196,16 @@ pub async fn get_managed_skills(
         let skills = store.get_all_skills().map_err(AppError::db)?;
         let all_targets = store.get_all_targets().map_err(AppError::db)?;
         let tags_map = store.get_tags_map().map_err(AppError::db)?;
+        let origins_map: HashMap<String, SkillSourceOriginRecord> = store
+            .get_skill_source_origins()
+            .map_err(AppError::db)?
+            .into_iter()
+            .map(|origin| (origin.skill_id.clone(), origin))
+            .collect();
         let count = skills.len();
         let dtos: Vec<ManagedSkillDto> = skills
             .into_iter()
-            .map(|skill| managed_skill_to_dto(&store, skill, &all_targets, &tags_map))
+            .map(|skill| managed_skill_to_dto(&store, skill, &all_targets, &tags_map, &origins_map))
             .collect();
         let elapsed_ms = start.elapsed().as_millis();
         if should_log_first_or_slow(&GET_MANAGED_SKILLS_FIRST_CALL, elapsed_ms, 100) {
@@ -216,10 +228,16 @@ pub async fn get_skills_for_preset(
             .map_err(AppError::db)?;
         let all_targets = store.get_all_targets().map_err(AppError::db)?;
         let tags_map = store.get_tags_map().map_err(AppError::db)?;
+        let origins_map: HashMap<String, SkillSourceOriginRecord> = store
+            .get_skill_source_origins()
+            .map_err(AppError::db)?
+            .into_iter()
+            .map(|origin| (origin.skill_id.clone(), origin))
+            .collect();
 
         Ok(skills
             .into_iter()
-            .map(|skill| managed_skill_to_dto(&store, skill, &all_targets, &tags_map))
+            .map(|skill| managed_skill_to_dto(&store, skill, &all_targets, &tags_map, &origins_map))
             .collect())
     })
     .await?
@@ -1566,6 +1584,7 @@ fn managed_skill_to_dto(
     skill: SkillRecord,
     all_targets: &[SkillTargetRecord],
     tags_map: &std::collections::HashMap<String, Vec<String>>,
+    origins_map: &std::collections::HashMap<String, SkillSourceOriginRecord>,
 ) -> ManagedSkillDto {
     let targets = all_targets
         .iter()
@@ -1583,6 +1602,17 @@ fn managed_skill_to_dto(
 
     let preset_ids = store.get_scenarios_for_skill(&skill.id).unwrap_or_default();
     let tags = tags_map.get(&skill.id).cloned().unwrap_or_default();
+    let origin = origins_map.get(&skill.id);
+    let raw_repository_url = origin
+        .map(|item| item.repo_url.as_str())
+        .or_else(|| skill.source_ref_resolved.as_deref().filter(|value| value.starts_with("http")))
+        .or_else(|| skill.source_ref.as_deref().filter(|value| value.starts_with("http")));
+    let repository_url = raw_repository_url.and_then(|value| canonical_repository_url(value).ok());
+    let repository_path = origin
+        .and_then(|item| item.repo_path.clone())
+        .or_else(|| skill.source_subpath.clone());
+    let repository_key = repository_url.as_deref().and_then(repository_key);
+    let repository_name = repository_url.as_deref().and_then(repository_display_name);
 
     // Prefer description from SKILL.md so the list view reflects edits made
     // directly on disk (file watcher emits a change event; this read serves
@@ -1603,11 +1633,16 @@ fn managed_skill_to_dto(
         source_subpath: skill.source_subpath,
         source_branch: skill.source_branch,
         source_revision: skill.source_revision,
+        repository_url,
+        repository_path,
+        repository_key,
+        repository_name,
         remote_revision: skill.remote_revision,
         update_status: skill.update_status,
         last_checked_at: skill.last_checked_at,
         last_check_error: skill.last_check_error,
         central_path: skill.central_path,
+        content_hash: skill.content_hash,
         enabled: skill.enabled,
         created_at: skill.created_at,
         updated_at: skill.updated_at,
@@ -1625,7 +1660,19 @@ pub fn managed_skill_by_id(store: &SkillStore, skill_id: &str) -> Result<Managed
         .ok_or_else(|| AppError::not_found("Skill not found"))?;
     let all_targets = store.get_all_targets().map_err(AppError::db)?;
     let tags_map = store.get_tags_map().map_err(AppError::db)?;
-    Ok(managed_skill_to_dto(store, skill, &all_targets, &tags_map))
+    let origins_map: HashMap<String, SkillSourceOriginRecord> = store
+        .get_skill_source_origins()
+        .map_err(AppError::db)?
+        .into_iter()
+        .map(|origin| (origin.skill_id.clone(), origin))
+        .collect();
+    Ok(managed_skill_to_dto(
+        store,
+        skill,
+        &all_targets,
+        &tags_map,
+        &origins_map,
+    ))
 }
 
 pub fn update_git_skill_internal(
@@ -2572,6 +2619,20 @@ mod tests {
             last_checked_at: None,
             last_check_error: None,
         }
+    }
+
+    #[test]
+    fn managed_skill_dto_content_hash_survives_mapping_and_serialization() {
+        let repo = test_repo();
+        let skill_dir = write_skill_dir("dto-content-hash");
+        let mut skill = sample_skill("dto-content-hash", "dto-content-hash", &skill_dir);
+        skill.content_hash = Some("sha256-current-content".to_string());
+        repo.store.insert_skill(&skill).unwrap();
+
+        let dto = managed_skill_by_id(&repo.store, "dto-content-hash").unwrap();
+        assert_eq!(dto.content_hash.as_deref(), Some("sha256-current-content"));
+        let serialized = serde_json::to_value(&dto).unwrap();
+        assert_eq!(serialized["content_hash"], "sha256-current-content");
     }
 
     #[test]

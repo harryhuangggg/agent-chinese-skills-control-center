@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::Connection;
 
 /// Current schema version. Bump this when adding a new migration.
-const LATEST_VERSION: u32 = 7;
+const LATEST_VERSION: u32 = 11;
 
 /// Run all pending migrations on the database.
 ///
@@ -54,6 +54,10 @@ fn migrate_step(conn: &Connection, from_version: u32) -> Result<()> {
         4 => migrate_v4_to_v5(conn),
         5 => migrate_v5_to_v6(conn),
         6 => migrate_v6_to_v7(conn),
+        7 => migrate_v7_to_v8(conn),
+        8 => migrate_v8_to_v9(conn),
+        9 => migrate_v9_to_v10(conn),
+        10 => migrate_v10_to_v11(conn),
         _ => bail!("unknown migration version: {from_version}"),
     }
 }
@@ -294,6 +298,109 @@ fn migrate_v6_to_v7(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// v7 → v8: Chinese skill-center overlay, custom collections, project
+/// connections and ordered invocation drafts. These tables intentionally use
+/// only portable SQLite types so the bundled Node MCP bridge and the Tauri app
+/// can safely share the same WAL database.
+fn migrate_v7_to_v8(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS localizations (
+            skill_id TEXT PRIMARY KEY,
+            zh_name TEXT NOT NULL,
+            zh_summary TEXT NOT NULL,
+            use_cases_json TEXT NOT NULL DEFAULT '[]',
+            status TEXT NOT NULL DEFAULT 'generated',
+            source_hash TEXT,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS collections (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT,
+            skill_ids_json TEXT NOT NULL DEFAULT '[]',
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS project_bindings (
+            project_path TEXT PRIMARY KEY,
+            session_token TEXT NOT NULL,
+            connected_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS invocation_drafts (
+            id TEXT PRIMARY KEY,
+            project_path TEXT NOT NULL,
+            ordered_skill_ids_json TEXT NOT NULL,
+            invoke_names_json TEXT NOT NULL,
+            task_text TEXT NOT NULL,
+            message TEXT NOT NULL,
+            missing_skill_ids_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_invocation_drafts_project_created
+            ON invocation_drafts(project_path, created_at DESC);
+        ",
+    )?;
+    Ok(())
+}
+
+/// v8 → v9: Display-only repository provenance for imported skills. This is
+/// deliberately separate from `skills.source_*`, which continues to describe
+/// how a skill is updated or reinstalled.
+fn migrate_v8_to_v9(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS skill_source_origins (
+            skill_id TEXT PRIMARY KEY REFERENCES skills(id) ON DELETE CASCADE,
+            repo_url TEXT NOT NULL,
+            repo_path TEXT,
+            detection_method TEXT NOT NULL,
+            confidence TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_skill_source_origins_repo_url
+            ON skill_source_origins(repo_url);
+        ",
+    )?;
+    Ok(())
+}
+
+/// v9 → v10: Preserve collection-level invocation selections and their
+/// expansion errors so desktop and MCP clients can restore the same draft.
+fn migrate_v9_to_v10(conn: &Connection) -> Result<()> {
+    add_column_if_missing(
+        conn,
+        "invocation_drafts",
+        "ordered_items_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+    add_column_if_missing(
+        conn,
+        "invocation_drafts",
+        "missing_collection_ids_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+    add_column_if_missing(
+        conn,
+        "invocation_drafts",
+        "empty_collection_ids_json",
+        "TEXT NOT NULL DEFAULT '[]'",
+    )?;
+    Ok(())
+}
+
+/// v10 → v11: Version localization quality so generated translations can be
+/// reviewed against the quality rules that produced them. Existing rows keep
+/// version 1 for backwards compatibility.
+fn migrate_v10_to_v11(conn: &Connection) -> Result<()> {
+    add_column_if_missing(
+        conn,
+        "localizations",
+        "quality_version",
+        "INTEGER NOT NULL DEFAULT 1",
+    )?;
+    Ok(())
+}
+
 // ── Helpers ──
 
 fn add_column_if_missing(
@@ -362,6 +469,12 @@ mod tests {
         assert!(tables.contains(&"skill_tags".to_string()));
         assert!(tables.contains(&"scenario_skill_tools".to_string()));
         assert!(tables.contains(&"audit_log".to_string()));
+        assert!(tables.contains(&"localizations".to_string()));
+        assert!(tables.contains(&"collections".to_string()));
+        assert!(tables.contains(&"project_bindings".to_string()));
+        assert!(tables.contains(&"invocation_drafts".to_string()));
+        assert!(tables.contains(&"skill_source_origins".to_string()));
+        assert!(has_column(&conn, "invocation_drafts", "ordered_items_json").unwrap());
     }
 
     #[test]
@@ -377,6 +490,45 @@ mod tests {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
         assert_eq!(version, LATEST_VERSION);
+    }
+
+    #[test]
+    fn test_v10_localizations_upgrade_with_legacy_quality_version() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "
+            CREATE TABLE localizations (
+                skill_id TEXT PRIMARY KEY,
+                zh_name TEXT NOT NULL,
+                zh_summary TEXT NOT NULL,
+                use_cases_json TEXT NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL DEFAULT 'generated',
+                source_hash TEXT,
+                updated_at TEXT NOT NULL
+            );
+            INSERT INTO localizations
+                (skill_id, zh_name, zh_summary, updated_at)
+            VALUES ('legacy-skill', '旧名称', '旧简介', '2026-08-09T00:00:00Z');
+            PRAGMA user_version=10;
+            ",
+        )
+        .unwrap();
+
+        run_migrations(&conn).unwrap();
+
+        let version: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 11);
+        assert!(has_column(&conn, "localizations", "quality_version").unwrap());
+        let quality_version: i64 = conn
+            .query_row(
+                "SELECT quality_version FROM localizations WHERE skill_id='legacy-skill'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(quality_version, 1);
     }
 
     #[test]
