@@ -5,14 +5,14 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:skill-center": "node --test mcp-server/tests/*.test.mjs",
+    "test:skill-center": "node --test mcp-server/tests/*.test.mjs scripts/tests/*.test.mjs",
     "mcp:skill-center": "node mcp-server/server.mjs",
     "release:prepare": "node scripts/prepare-release.mjs",
     "tauri": "tauri",

@@ -1,7 +1,8 @@
 declare module "*localization.mjs" {
   export const LOCALIZATION_QUALITY_VERSION: 2;
-  export const MAX_SKILL_EXCERPT_CHARS: 4000;
-  export const MAX_LOCALIZATION_BATCH: 20;
+  export const MAX_SKILL_EXCERPT_CHARS: 1200;
+  export const MAX_LOCALIZATION_BATCH: 5;
+  export const MAX_LOCALIZATION_PROMPT_CHARS: 16000;
   export const INSUFFICIENT_INFORMATION_SUMMARY: "原始说明不足，暂无法判断具体用途";
   export type LocalizationState = "missing" | "edited" | "stale" | "needs_optimization" | "generated";
 

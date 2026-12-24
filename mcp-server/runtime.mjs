@@ -1,3 +1,4 @@
+import { inspectCatalog } from "./health.mjs";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readFile, realpath, stat } from "node:fs/promises";
@@ -15,6 +16,7 @@ import {
 import {
   buildLocalizationPrompt,
   getLocalizationState,
+  prioritizeLocalizationCandidates,
   selectLocalizationCandidates,
 } from "./localization.mjs";
 
@@ -56,8 +58,71 @@ const TOOLS = [
   {
     name: "list_skills",
     title: "读取技能目录",
-    description: "扫描全局、插件与当前项目技能并返回中文本地化、来源和安装状态。",
+    description: "扫描全局、插件与项目技能。health 包含重复、冲突、来源候选、翻译、依赖及项目安装体检结果。",
     inputSchema: objectSchema({ project_path: PROJECT_SCHEMA }, ["project_path"]),
+    _meta: UI_META,
+  },
+  {
+    name: "get_invocation_draft",
+    title: "同步调用草稿",
+    description: "供嵌入面板读取桌面技能中心写入的最新调用草稿。",
+    inputSchema: objectSchema(
+      {
+        project_path: PROJECT_SCHEMA,
+        after_id: { type: ["string", "null"] },
+      },
+      ["project_path"],
+    ),
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: "ack_invocation_draft",
+    title: "确认调用草稿已同步",
+    description: "嵌入面板应用桌面端调用草稿后写入可靠回执。",
+    inputSchema: objectSchema(
+      { project_path: PROJECT_SCHEMA, draft_id: { type: "string" } },
+      ["project_path", "draft_id"],
+    ),
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: "mark_invocation_sent",
+    title: "确认多技能调用已发送",
+    description: "嵌入面板成功发送多技能消息后记录最终状态。",
+    inputSchema: objectSchema(
+      { project_path: PROJECT_SCHEMA, draft_id: { type: "string" } },
+      ["project_path", "draft_id"],
+    ),
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: "get_localization_status",
+    title: "查询中文优化状态",
+    description: "供嵌入面板确认已发送的中文优化请求是否真正保存完成。",
+    inputSchema: objectSchema(
+      { request_id: { type: "string" } },
+      ["request_id"],
+    ),
+    _meta: APP_ONLY_META,
+  },
+  {
+    name: "start_localization_job",
+    title: "开始中文优化任务",
+    description: "创建可恢复的批量中文优化任务，并返回总进度与当前待处理批次。",
+    inputSchema: objectSchema({ project_path: PROJECT_SCHEMA }, ["project_path"]),
+    _meta: UI_META,
+  },
+  {
+    name: "get_localization_job",
+    title: "查询中文优化进度",
+    description: "读取当前项目最近或指定的中文优化任务、完成比例和当前批次。",
+    inputSchema: objectSchema(
+      {
+        project_path: PROJECT_SCHEMA,
+        job_id: { type: ["string", "null"] },
+      },
+      ["project_path"],
+    ),
     _meta: UI_META,
   },
   {
@@ -155,6 +220,16 @@ const TOOLS = [
     _meta: UI_META,
   },
   {
+    name: "review_skill",
+    title: "处理技能体检结果",
+    description: "经用户确认后，折叠或恢复相同副本，确认或撤销候选来源。不会删除技能文件。",
+    inputSchema: objectSchema({
+      project_path: PROJECT_SCHEMA, skill_id: { type: "string" }, repo_url: { type: "string" },
+      action: { type: "string", enum: ["confirm_source", "clear_source", "fold", "restore"] },
+    }, ["project_path", "skill_id", "action"]),
+    _meta: UI_META,
+  },
+  {
     name: "get_update_status",
     title: "检查技能更新",
     description: "比较来源、安装锁和项目副本，报告源更新与本地修改。",
@@ -208,18 +283,28 @@ function needsLocalization(item) {
   return !new Set(["edited", "generated"]).has(getLocalizationState(item));
 }
 
-async function readValidProjectLock(project) {
+async function readValidProjectLock(project, errors) {
+  const lockPath = path.join(project, ".skill-center", "skills.lock.json");
   try {
-    const lock = JSON.parse(await readFile(path.join(project, ".skill-center", "skills.lock.json"), "utf8"));
+    const lock = JSON.parse(await readFile(lockPath, "utf8"));
     const valid = [];
     for (const entry of lock.skills ?? []) {
-      if (!entry?.id || !entry?.invoke_name || !entry?.installed_path) continue;
+      if (![entry?.id, entry?.invoke_name, entry?.installed_path].every(v => typeof v === "string" && v)) {
+        errors.push({ path: lockPath, error: "安装记录字段缺失" });
+        continue;
+      }
       const installed = path.resolve(project, entry.installed_path);
-      if (!isWithinProject(project, installed)) continue;
+      const root = path.join(project, ".agents", "skills");
+      if (!isWithinProject(root, installed) || path.dirname(installed) !== root) {
+        errors.push({ path: lockPath, error: "安装路径异常" });
+        continue;
+      }
       if ((await stat(installed).catch(() => null))?.isDirectory()) valid.push(entry);
+      else errors.push({ path: installed, error: "安装记录对应的项目目录缺失" });
     }
     return valid;
-  } catch {
+  } catch (error) {
+    if (error.code !== "ENOENT") errors.push({ path: lockPath, error: error.message });
     return [];
   }
 }
@@ -252,6 +337,8 @@ export function createSkillCenterRuntime({
     const requestId = randomUUID();
     localizationRequests.set(requestId, {
       expires_at: now() + requestTtlMs,
+      status: "pending",
+      saved: 0,
       candidates: items.map((item) => ({
         skill_id: item.skill_id,
         source_hash: item.source_hash,
@@ -268,6 +355,13 @@ export function createSkillCenterRuntime({
     if (!request) {
       throw new Error("Localization request authorization is unknown, expired, or already used");
     }
+    if (request.status !== "pending") {
+      throw new Error("Localization request authorization is already used");
+    }
+    return validateLocalizationItems(request, args);
+  }
+
+  function validateLocalizationItems(request, args) {
     const items = Array.isArray(args.items) ? args.items : [];
     const ids = items.map((item) => item?.skill_id);
     if (new Set(ids).size !== ids.length) {
@@ -305,6 +399,90 @@ export function createSkillCenterRuntime({
     });
   }
 
+  function publicLocalizationJob(job) {
+    if (!job) return null;
+    const percent = job.total > 0
+      ? Math.round((job.completed / job.total) * 100)
+      : job.status === "completed" ? 100 : 0;
+    const currentBatch = job.current_batch
+      ? {
+          request_id: job.current_batch.request_id,
+          skill_ids: job.current_batch.skill_ids,
+          prompt: job.current_batch.prompt,
+          expires_at: job.current_batch.expires_at,
+        }
+      : null;
+    return {
+      id: job.id,
+      project_path: job.project_path,
+      status: job.status,
+      total: job.total,
+      completed: job.completed,
+      failed: job.failed,
+      percent,
+      current_batch: currentBatch,
+      error: job.error,
+      created_at: job.created_at,
+      updated_at: job.updated_at,
+      completed_at: job.completed_at,
+    };
+  }
+
+  function createLocalizationBatch(candidates, startIndex) {
+    const batchCandidates = candidates.slice(startIndex, startIndex + 5);
+    if (!batchCandidates.length) return null;
+    const requestId = randomUUID();
+    return {
+      request_id: requestId,
+      skill_ids: batchCandidates.map((item) => item.skill_id),
+      prompt: buildLocalizationPrompt(batchCandidates, requestId),
+      expires_at: now() + requestTtlMs,
+      candidates: batchCandidates.map((item) => ({
+        skill_id: item.skill_id,
+        source_hash: item.source_hash,
+      })),
+    };
+  }
+
+  function refreshExpiredJobBatch(job) {
+    if (
+      !job?.current_batch
+      || job.status !== "running"
+      || job.current_batch.expires_at > now()
+    ) return job;
+    const startIndex = Math.max(0, job.next_index - job.current_batch.skill_ids.length);
+    const currentBatch = createLocalizationBatch(job.candidates, startIndex);
+    const updated = {
+      ...job,
+      current_batch: currentBatch,
+      updated_at: new Date(now()).toISOString(),
+      error: null,
+    };
+    store.saveLocalizationJob(updated);
+    return updated;
+  }
+
+  function initializeQueuedJob(job, candidates) {
+    if (!job || job.status !== "queued") return job;
+    const timestamp = new Date(now()).toISOString();
+    const firstBatch = createLocalizationBatch(candidates, 0);
+    const updated = {
+      ...job,
+      status: firstBatch ? "running" : "completed",
+      total: candidates.length,
+      completed: 0,
+      failed: 0,
+      next_index: firstBatch?.skill_ids.length ?? 0,
+      candidates,
+      current_batch: firstBatch,
+      error: null,
+      updated_at: timestamp,
+      completed_at: firstBatch ? null : timestamp,
+    };
+    store.saveLocalizationJob(updated);
+    return updated;
+  }
+
   function forceManualLocalizationEdits(items) {
     return (Array.isArray(items) ? items : []).map((item) => ({
       skill_id: item?.skill_id,
@@ -323,6 +501,17 @@ export function createSkillCenterRuntime({
     }
   }
 
+  const projectRedirects = new Map();
+  function latestDraft(project) {
+    const draft = store.latestInvocationDraft(project);
+    if (!draft || draft.status === "sent") return null;
+    const redirects = projectRedirects.get(project) ?? {};
+    draft.ordered_skill_ids = draft.ordered_skill_ids.map(id => redirects[id] ?? id);
+    for (const item of draft.ordered_items || [])
+      if (item.kind === "skill") item.id = redirects[item.id] ?? item.id;
+    return draft;
+  }
+
   async function catalogFor(projectPath) {
     const project = await normalizeProject(projectPath);
     const projectSkills = path.join(project, ".agents", "skills");
@@ -338,32 +527,17 @@ export function createSkillCenterRuntime({
       store,
       collectLocalizationEvidence: true,
     });
-    const projectNames = new Set(
-      catalog.skills.filter((skill) => skill.availability === "project").map((skill) => skill.invoke_name),
-    );
-    const locked = await readValidProjectLock(project);
-    const lockedById = new Map(locked.map((entry) => [entry.id, entry]));
-    const lockedNames = new Set(locked.map((entry) => entry.invoke_name));
-    catalog.skills = catalog.skills
-      .filter(
-        (skill) =>
-          skill.availability !== "project" ||
-          !lockedNames.has(skill.invoke_name) ||
-          lockedById.has(skill.id),
-      )
-      .map((skill) => {
-        const lockEntry = lockedById.get(skill.id);
-        return {
-          ...skill,
-          availability: lockEntry ? "project" : skill.availability,
-          installed_in_project: Boolean(lockEntry) || projectNames.has(skill.invoke_name),
-        };
-      });
-    const evidenceBySkillId = consumeInternalLocalizationEvidence(catalog);
+    const evidence = consumeInternalLocalizationEvidence(catalog);
+    const byPath = new Map(catalog.skills.map(skill => [skill.source_path, evidence.get(skill.id)]));
+    const locked = await readValidProjectLock(project, catalog.errors);
+    await inspectCatalog(catalog, project, locked, store);
+    projectRedirects.set(project, catalog.redirects);
+    const evidenceBySkillId = new Map(catalog.skills.map(skill => [skill.id, byPath.get(skill.source_path)]));
     const localizationCandidates = catalog.skills
       .map((skill) => localizationSourceItem(skill, evidenceBySkillId))
       .filter(needsLocalization);
-    const activeLocalizationRequest = selectLocalizationCandidates(localizationCandidates);
+    const prioritizedLocalizationCandidates = prioritizeLocalizationCandidates(localizationCandidates);
+    const activeLocalizationRequest = selectLocalizationCandidates(prioritizedLocalizationCandidates);
     const requestId = authorizeLocalizationRequest(activeLocalizationRequest);
     catalog.localization_request = {
       request_id: requestId,
@@ -373,7 +547,7 @@ export function createSkillCenterRuntime({
       prompt: buildLocalizationPrompt(activeLocalizationRequest, requestId),
     };
     evidenceBySkillId.clear();
-    return { project, catalog };
+    return { project, catalog, localizationCandidates: prioritizedLocalizationCandidates };
   }
 
   async function callTool(name, args = {}) {
@@ -386,7 +560,7 @@ export function createSkillCenterRuntime({
           {
             project: { path: project, writable: true, session_token: sessionToken },
             ...catalog,
-            pending_invocation: store.latestInvocationDraft(project),
+            pending_invocation: latestDraft(project),
           },
           `已连接 ${project}，发现 ${catalog.skills.length} 个技能。`,
         );
@@ -395,10 +569,168 @@ export function createSkillCenterRuntime({
         const { project, catalog } = await catalogFor(args.project_path);
         return toolResult({ project: { path: project }, ...catalog }, `发现 ${catalog.skills.length} 个技能。`);
       }
+      case "get_invocation_draft": {
+        const project = await normalizeProject(args.project_path);
+        requireConnectedProject(project);
+        const latest = latestDraft(project);
+        const pendingInvocation = latest?.status !== "sent" && latest?.id !== args.after_id ? latest : null;
+        return toolResult(
+          { project: { path: project }, pending_invocation: pendingInvocation },
+          pendingInvocation ? "发现新的调用草稿。" : "调用草稿没有变化。",
+        );
+      }
+      case "ack_invocation_draft": {
+        const project = await normalizeProject(args.project_path);
+        requireConnectedProject(project);
+        const existing = store.getInvocationDraft(args.draft_id);
+        if (!existing || !new Set([project, `\\\\?\\${project}`]).has(existing.project_path)) {
+          throw new Error("Invocation draft does not belong to the connected project");
+        }
+        const draft = store.acknowledgeInvocationDraft(args.draft_id);
+        return toolResult({ invocation_draft: draft }, "调用草稿已由嵌入面板接收。");
+      }
+      case "mark_invocation_sent": {
+        const project = await normalizeProject(args.project_path);
+        requireConnectedProject(project);
+        const existing = store.getInvocationDraft(args.draft_id);
+        if (!existing || !new Set([project, `\\\\?\\${project}`]).has(existing.project_path)) {
+          throw new Error("Invocation draft does not belong to the connected project");
+        }
+        const draft = store.markInvocationDraftSent(args.draft_id);
+        return toolResult({ invocation_draft: draft }, "多技能调用已发送。");
+      }
+      case "get_localization_status": {
+        const requestId = typeof args.request_id === "string" ? args.request_id : "";
+        const durableJob = store.findLocalizationJobByRequestId(requestId);
+        if (durableJob) {
+          const isExpired = durableJob.current_batch?.expires_at <= now();
+          return toolResult(
+            {
+              request_id: requestId,
+              status: isExpired ? "expired" : durableJob.status === "completed" ? "completed" : "pending",
+              saved: durableJob.completed,
+              localization_job: publicLocalizationJob(durableJob),
+            },
+            durableJob.status === "completed" ? "中文优化已全部保存。" : "中文优化任务仍在进行。",
+          );
+        }
+        const request = localizationRequests.get(requestId);
+        if (!request) {
+          return toolResult(
+            { request_id: requestId, status: "unknown", saved: 0 },
+            "未找到该中文优化请求；它可能已过期或服务器已重启。",
+          );
+        }
+        if (request.expires_at <= now()) {
+          localizationRequests.delete(requestId);
+          return toolResult(
+            { request_id: requestId, status: "expired", saved: 0 },
+            "中文优化请求已过期，请重新发送。",
+          );
+        }
+        return toolResult(
+          { request_id: requestId, status: request.status, saved: request.saved },
+          request.status === "completed" ? "中文优化已保存。" : "中文优化仍在等待模型保存。",
+        );
+      }
+      case "start_localization_job": {
+        const { project, localizationCandidates } = await catalogFor(args.project_path);
+        requireConnectedProject(project);
+        const current = store.latestLocalizationJob(project);
+        if (current && new Set(["queued", "running"]).has(current.status)) {
+          const refreshed = refreshExpiredJobBatch(
+            initializeQueuedJob(current, localizationCandidates),
+          );
+          return toolResult(
+            { localization_job: publicLocalizationJob(refreshed) },
+            `中文优化任务正在进行：${refreshed.completed}/${refreshed.total}。`,
+          );
+        }
+        const timestamp = new Date(now()).toISOString();
+        const firstBatch = createLocalizationBatch(localizationCandidates, 0);
+        const job = {
+          id: randomUUID(),
+          project_path: project,
+          status: firstBatch ? "running" : "completed",
+          total: localizationCandidates.length,
+          completed: 0,
+          failed: 0,
+          next_index: firstBatch?.skill_ids.length ?? 0,
+          candidates: localizationCandidates,
+          current_batch: firstBatch,
+          error: null,
+          created_at: timestamp,
+          updated_at: timestamp,
+          completed_at: firstBatch ? null : timestamp,
+        };
+        store.saveLocalizationJob(job);
+        return toolResult(
+          { project: { path: project }, localization_job: publicLocalizationJob(job) },
+          firstBatch ? `已创建 ${job.total} 个技能的中文优化任务。` : "所有技能已有可用中文信息。",
+        );
+      }
+      case "get_localization_job": {
+        const project = await normalizeProject(args.project_path);
+        let job = args.job_id ? store.getLocalizationJob(args.job_id) : store.latestLocalizationJob(project);
+        if (job && !new Set([project, `\\\\?\\${project}`]).has(job.project_path)) {
+          throw new Error("Localization job does not belong to the connected project");
+        }
+        if (job?.status === "queued") {
+          const catalogResult = await catalogFor(project);
+          job = initializeQueuedJob(job, catalogResult.localizationCandidates);
+        }
+        job = refreshExpiredJobBatch(job);
+        return toolResult(
+          { project: { path: project }, localization_job: publicLocalizationJob(job) },
+          job ? `中文优化进度：${job.completed}/${job.total}。` : "当前项目没有中文优化任务。",
+        );
+      }
       case "save_localizations": {
+        const durableJob = store.findLocalizationJobByRequestId(args.request_id);
+        if (durableJob) {
+          if (durableJob.status !== "running") {
+            throw new Error("Localization request authorization is already used");
+          }
+          if (durableJob.current_batch.expires_at <= now()) {
+            throw new Error("Localization request authorization is expired");
+          }
+          const items = validateLocalizationItems(
+            { status: "pending", candidates: durableJob.current_batch.candidates },
+            args,
+          );
+          const saved = store.saveLocalizations(items);
+          const completedCount = durableJob.completed + saved.saved;
+          const timestamp = new Date(now()).toISOString();
+          const nextBatch = completedCount < durableJob.total
+            ? createLocalizationBatch(durableJob.candidates, durableJob.next_index)
+            : null;
+          const updatedJob = {
+            ...durableJob,
+            status: nextBatch ? "running" : "completed",
+            completed: completedCount,
+            next_index: nextBatch
+              ? durableJob.next_index + nextBatch.skill_ids.length
+              : durableJob.next_index,
+            current_batch: nextBatch,
+            error: null,
+            updated_at: timestamp,
+            completed_at: nextBatch ? null : timestamp,
+          };
+          store.saveLocalizationJob(updatedJob);
+          return toolResult(
+            { ...saved, localization_job: publicLocalizationJob(updatedJob) },
+            nextBatch
+              ? `已保存 ${saved.saved} 条，整体进度 ${completedCount}/${durableJob.total}。`
+              : `已完成 ${durableJob.total} 个技能的中文优化。`,
+          );
+        }
         const items = validateGeneratedLocalizationSave(args);
         const saved = store.saveLocalizations(items);
-        localizationRequests.delete(args.request_id);
+        const request = localizationRequests.get(args.request_id);
+        request.status = "completed";
+        request.saved = saved.saved;
+        request.candidates = [];
+        request.expires_at = now() + requestTtlMs;
         return toolResult(saved, `已保存 ${saved.saved} 条中文技能信息。`);
       }
       case "save_localization_edits": {
@@ -433,6 +765,8 @@ export function createSkillCenterRuntime({
           skills: catalog.skills,
         });
         const selected = expansion.ordered_skill_ids;
+        const selectedNames = selected.map(id => catalog.skills.find(s => s.id === id)?.invoke_name.toLowerCase());
+        if (new Set(selectedNames).size !== selectedNames.length) throw Error("同名技能无法区分，请只选择一个版本");
         const unavailable = selected.filter((id) => {
           const skill = catalog.skills.find((item) => item.id === id);
           return !skill || !new Set(["global", "plugin", "project"]).has(skill.availability);
@@ -479,6 +813,14 @@ export function createSkillCenterRuntime({
         }
         return toolResult(draft, "调用草稿已准备，等待用户确认发送。\n\n" + message);
       }
+      case "review_skill": {
+        const { project, catalog } = await catalogFor(args.project_path);
+        requireConnectedProject(project);
+        const skill = catalog.skills.find(item => item.id === args.skill_id);
+        if (!skill) throw Error("技能已失效，请刷新");
+        store.review(skill, args.action, args.repo_url, catalog.skills);
+        return toolResult({ saved: true }, "已保存目录设置。");
+      }
       case "get_update_status": {
         const { project, catalog } = await catalogFor(args.project_path);
         const statuses = await getUpdateStatus(project, catalog.skills);
@@ -495,7 +837,7 @@ export function createSkillCenterRuntime({
         return {
           protocolVersion: request.params?.protocolVersion ?? "2025-06-18",
           capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
-          serverInfo: { name: "codex-chinese-skill-center", version: "0.1.0" },
+          serverInfo: { name: "codex-chinese-skill-center", version: "0.3.0" },
         };
       case "ping":
         return {};

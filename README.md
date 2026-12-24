@@ -24,6 +24,21 @@
 - 自动生成与人工编辑分开记录；源内容变化后会提示重新优化，不会覆盖人工内容。
 - 搜索可匹配中文名、英文名、调用名、用途和场景。
 
+### 中文技能中心 0.3.0 与技能体检
+
+插件单独使用版本号。0.3.0 保留 0.2.0 的 13 个工具，并新增 `review_skill`。在面板中可以启动中文优化、查看批次进度、手动编辑翻译，以及接收桌面端的多技能调用草稿。已发送的草稿不会再次弹出。
+
+升级后可用 `codex plugin list --marketplace personal` 检查版本。若已打开的会话仍显示旧面板，请重新启动 Codex 后打开中文技能中心。
+
+用 `open_skill_center` 连接项目，点击「技能体检」。`list_skills` 也会返回 `health` 检查记录。刷新会重新扫描本地目录。
+
+- **相同副本**按完整目录内容分组。只有同名、内容一致且未安装到项目的副本可以折叠。确认后隐藏目录卡片，保留原文件和集合。点击「恢复显示」即可撤销。内容发生变化或只剩一份时自动显示。
+- **同名冲突**可对比路径、摘要、提交或内容指纹。同一批次只能安装一个同名版本。「相似用途」按描述词重合度提示，不能据此自动合并。
+- **来源待查**提供已知副本的内容指纹匹配和正文 GitHub 链接。核对后再确认，可在「已确认来源」撤销。`review_skill` 只修改本地目录偏好。来源移走时保留项目副本，旧翻译和集合按可唯一识别的 ID 关联。
+- 体检还检查项目安装记录、手动修改、中文翻译、文件头和缺失目录。更新指本地来源与安装记录的差异。依赖仅检查文件头单行 `required-tools: [node, python]` 声明的命令是否在 PATH 中，不执行这些命令。
+
+重新安装时先选来源技能，选择「替换项目现有」并核对覆盖清单。替换会覆盖项目内的手动修改。如果安装失败，插件会尝试回滚。若恢复也失败，请保留报错所列的 `.skill-center/.staging/` 批次目录，其中的 `backup/` 存放原文件。
+
 ### 来源分组与个性化分类
 
 - 按下载地址对应的来源仓库展示 Skill。
@@ -42,8 +57,7 @@
 ### 当前项目安装
 
 - 只向已连接项目的 `.agents/skills/` 写入完整副本，不使用 Windows 符号链接。
-- 安装前检查路径穿越、外部链接、体积、重名和本地修改。
-- 使用临时目录校验后再替换，失败时不留下半成品。
+- 安装时检查路径、链接、体积和同名冲突。替换前请在体检中核对项目副本是否修改。
 - 创建 `.skill-center/skills.lock.json`，记录来源、版本、哈希、安装路径和本地化版本。
 - 合并 `agents/openai.yaml` 中的中文显示名与简介，并保留原有图标、颜色和调用配置。
 
@@ -57,6 +71,14 @@
 - `install_skills(project_path, skill_ids, conflict_policy)`
 - `prepare_invocation(project_path, ordered_items, task_text)`
 - `get_update_status(project_path)`
+- `review_skill(project_path, skill_id, action, repo_url?)`
+- `get_invocation_draft(project_path, after_id?)`
+- `ack_invocation_draft(project_path, draft_id)`
+- `mark_invocation_sent(project_path, draft_id)`
+- `get_localization_status(request_id)`
+- `start_localization_job(project_path)`
+- `get_localization_job(project_path, job_id?)`
+- `save_localization_edits(items)`
 
 自动中文优化使用服务端签发的一次性请求，只允许保存当前候选 Skill、对应内容哈希和新版质量格式，避免错误覆盖其他记录。
 
@@ -88,10 +110,21 @@ scripts/             构建和发布辅助脚本
 
 ## 安装与开发
 
-### 环境要求
+### 安装 Codex 插件
+
+仅使用插件需要 Node.js 24 或更高版本及 Codex。Windows 用户在仓库根目录运行以下命令。
+
+```powershell
+.\scripts\install-skill-center.ps1
+codex plugin list --marketplace personal
+```
+
+重启 Codex 后输入「打开中文技能中心」。可通过 `CODEX_SKILL_CENTER_ROOTS` 指定额外的技能目录。Windows 使用分号分隔绝对路径，macOS 和 Linux 使用冒号。macOS 的安装脚本及验证范围见 [开发说明](docs/macos-development.md)。
+
+### 桌面端环境要求
 
 - Windows 10/11（当前首要支持平台）
-- Node.js 20 或更高版本
+- Node.js 24 或更高版本
 - Rust 工具链
 - Visual Studio Build Tools 的 C++ 桌面开发组件
 - Tauri 2 所需的 WebView2 与系统依赖
@@ -99,7 +132,7 @@ scripts/             构建和发布辅助脚本
 ### 安装依赖
 
 ```bash
-npm install
+npm ci
 ```
 
 ### 启动桌面开发版
@@ -139,7 +172,7 @@ Tauri 会在 `src-tauri/target/release/bundle/` 下生成对应安装包。`dist
 3. 在“中文技能中心”查看技能来源、中文说明和安装状态。
 4. 新建个性化分类，或直接搜索并选择一个或多个 Skill。
 5. 调整“已选技能与调用顺序”。分类会在预览中展开并去重。
-6. 如当前项目缺少技能，先点击“添加缺失技能到项目”。
+6. 如当前项目缺少技能，先选择冲突策略并确认要安装的技能。
 7. 确认后调用所选，Codex 会收到真实 `$skill` 列表和任务描述。
 
 ### 输入输出示例
@@ -164,7 +197,7 @@ $frontend-design $impeccable $webapp-testing
 
 ## 数据与安全边界
 
-- MCP 本地接口只监听本机，项目路径必须先连接并重新校验。
+- MCP 服务通过标准输入输出通信，项目路径必须先连接并重新校验。
 - 长期凭据不写入仓库；本机数据库、API Key、Token 和环境变量不得提交。
 - 项目安装只写入已确认项目内部的 `.agents/skills/` 和 `.skill-center/`。
 - 自动本地化不会覆盖状态为 `edited` 的人工中文内容。

@@ -1,7 +1,7 @@
 {
   "name": "codex-chinese-skill-center",
-  "version": "0.1.0",
-  "description": "中文技能目录、来源分组、项目安装和多技能调用面板。",
+  "version": "0.3.0",
+  "description": "中文技能目录、技能体检、重复副本折叠、可视化翻译任务、来源分组、项目安装和可靠的多技能调用面板。",
   "author": { "name": "Codex Chinese Skill Center contributors" },
   "homepage": "https://github.com/harryhuangggg/agent-chinese-skills-control-center",
   "repository": "https://github.com/harryhuangggg/agent-chinese-skills-control-center",

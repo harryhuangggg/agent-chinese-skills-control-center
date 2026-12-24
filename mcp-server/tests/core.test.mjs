@@ -1,3 +1,4 @@
+import * as core from "../core.mjs";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -9,6 +10,7 @@ import {
   SkillCenterStore,
   buildInvocationMessage,
   defaultDatabasePath,
+  defaultDataDirectory,
   expandInvocationSelection,
   installSkills,
   scanSkills,
@@ -16,6 +18,7 @@ import {
 import {
   LOCALIZATION_QUALITY_VERSION,
   MAX_LOCALIZATION_BATCH,
+  MAX_LOCALIZATION_PROMPT_CHARS,
   MAX_SKILL_EXCERPT_CHARS,
   buildLocalizationPrompt,
   extractSkillExcerpt,
@@ -26,6 +29,97 @@ import * as localizationPolicy from "../localization.mjs";
 
 test("default MCP database is the Skills Manager shared database", () => {
   assert.equal(path.basename(defaultDatabasePath()), "skills-manager.db");
+});
+
+test("latestInvocationDraft matches a Rust Windows extended project path", async () => {
+  const root = await import("node:fs/promises").then(({ mkdtemp }) =>
+    mkdtemp(path.join(os.tmpdir(), "skill-center-path-test-")),
+  );
+  const store = new SkillCenterStore(path.join(root, "catalog.db"));
+  const projectPath = "C:\\Users\\Tester\\Documents\\示例项目";
+  const draft = {
+    id: "rust-windows-draft",
+    project_path: `\\\\?\\${projectPath}`,
+    ordered_items: [{ kind: "skill", id: "video-summary" }],
+    ordered_skill_ids: ["video-summary"],
+    invoke_names: ["video-summary"],
+    task_text: "",
+    message: "$video-summary",
+    missing_collection_ids: [],
+    missing_skill_ids: [],
+    empty_collection_ids: [],
+    created_at: "2026-08-15T05:33:33.623759100+00:00",
+  };
+  store.saveInvocationDraft(draft);
+
+  assert.deepEqual(store.latestInvocationDraft(projectPath), {
+    ...draft,
+    status: "pending",
+    acknowledged_at: null,
+    sent_at: null,
+  });
+  store.close();
+});
+
+test("invocation drafts persist panel acknowledgement and send status", async () => {
+  const root = await import("node:fs/promises").then(({ mkdtemp }) =>
+    mkdtemp(path.join(os.tmpdir(), "skill-center-invocation-state-")),
+  );
+  const store = new SkillCenterStore(path.join(root, "catalog.db"));
+  const draft = {
+    id: "draft-state",
+    project_path: "C:\\Users\\Tester\\Project",
+    ordered_items: [{ kind: "skill", id: "one" }],
+    ordered_skill_ids: ["one"],
+    invoke_names: ["one"],
+    task_text: "do it",
+    message: "$one\n\ndo it",
+    missing_collection_ids: [],
+    missing_skill_ids: [],
+    empty_collection_ids: [],
+    created_at: "2026-08-16T00:00:00.000Z",
+  };
+  store.saveInvocationDraft(draft);
+  assert.equal(store.latestInvocationDraft(draft.project_path).status, "pending");
+  assert.equal(store.acknowledgeInvocationDraft(draft.id).status, "acknowledged");
+  assert.equal(store.markInvocationDraftSent(draft.id).status, "sent");
+  assert.equal(typeof store.latestInvocationDraft(draft.project_path).sent_at, "string");
+  store.close();
+});
+
+test("localization jobs persist progress and match equivalent Windows project paths", async () => {
+  const root = await import("node:fs/promises").then(({ mkdtemp }) =>
+    mkdtemp(path.join(os.tmpdir(), "skill-center-job-store-")),
+  );
+  const databasePath = path.join(root, "catalog.db");
+  const store = new SkillCenterStore(databasePath);
+  const job = {
+    id: "job-one",
+    project_path: "\\\\?\\C:\\Users\\Tester\\Project",
+    status: "running",
+    total: 6,
+    completed: 5,
+    failed: 0,
+    next_index: 5,
+    candidates: [{ skill_id: "skill-six", source_hash: "hash-six" }],
+    current_batch: {
+      request_id: "request-six",
+      skill_ids: ["skill-six"],
+      prompt: "translate skill six",
+      expires_at: 12345,
+    },
+    error: null,
+    created_at: "2026-08-16T00:00:00.000Z",
+    updated_at: "2026-08-16T00:01:00.000Z",
+    completed_at: null,
+  };
+
+  store.saveLocalizationJob(job);
+  store.close();
+
+  const reopened = new SkillCenterStore(databasePath);
+  assert.deepEqual(reopened.latestLocalizationJob("C:\\Users\\Tester\\Project"), job);
+  reopened.close();
 });
 
 async function fixture() {
@@ -460,8 +554,8 @@ test("selectLocalizationCandidates prioritizes missing and stale records and pro
   ];
 
   assert.equal(LOCALIZATION_QUALITY_VERSION, 2);
-  assert.equal(MAX_SKILL_EXCERPT_CHARS, 4000);
-  assert.equal(MAX_LOCALIZATION_BATCH, 20);
+  assert.equal(MAX_SKILL_EXCERPT_CHARS, 1200);
+  assert.equal(MAX_LOCALIZATION_BATCH, 5);
   assert.deepEqual(
     selectLocalizationCandidates(entries).map(({ skill_id }) => skill_id),
     ["missing", "stale", "explicit-stale", "legacy", "low-quality"],
@@ -470,6 +564,19 @@ test("selectLocalizationCandidates prioritizes missing and stale records and pro
     selectLocalizationCandidates(entries, 2).map(({ skill_id }) => skill_id),
     ["missing", "stale"],
   );
+});
+
+test("localization prompt stays small enough for an MCP follow-up message", () => {
+  const entries = Array.from({ length: MAX_LOCALIZATION_BATCH }, (_, index) => ({
+    skill_id: `skill-${index}`,
+    name: `Skill ${index}`,
+    description: "A concrete skill description.",
+    instructions_excerpt: "x".repeat(20_000),
+    source_hash: `hash-${index}`,
+  }));
+
+  const prompt = buildLocalizationPrompt(entries, "request-id");
+  assert.ok(prompt.length <= MAX_LOCALIZATION_PROMPT_CHARS, `${prompt.length} exceeds prompt budget`);
 });
 
 test("buildLocalizationPrompt contains the concrete localization contract and actual source evidence", () => {
@@ -600,4 +707,344 @@ test("scanSkills retains a managed skill when its SKILL document is unreadable",
   assert.equal(first.errors.length, 1);
   assert.match(first.errors[0].error, /permission denied/);
   store.close();
+});
+
+test("defaultDataDirectory reads the macOS Skills Manager repo config", () => {
+  assert.equal(typeof core.skillsManagerConfigPaths, "function");
+  const home = path.join(path.parse(process.cwd()).root, "Users", "example");
+  const expectedConfig = path.join(
+    home,
+    "Library",
+    "Application Support",
+    "skills-manager",
+    "repo-config.json",
+  );
+  const configuredRepo = path.join(home, "skills-manager-repo");
+  const reads = [];
+
+  const result = defaultDataDirectory({
+    platform: "darwin",
+    env: {},
+    home,
+    readFileSync(configPath) {
+      reads.push(configPath);
+      if (configPath === expectedConfig) {
+        return JSON.stringify({ repo_path: configuredRepo });
+      }
+      throw new Error(`Unexpected config path: ${configPath}`);
+    },
+  });
+
+  assert.deepEqual(reads, [expectedConfig]);
+  assert.equal(result, configuredRepo);
+});
+
+test("defaultDataDirectory preserves APPDATA and XDG repo config discovery", () => {
+  assert.equal(typeof core.skillsManagerConfigPaths, "function");
+  const home = path.join(path.parse(process.cwd()).root, "Users", "example");
+  const configuredRepo = path.join(home, "skills-manager-repo");
+  const cases = [
+    {
+      platform: "win32",
+      env: { APPDATA: path.join(home, "AppData", "Roaming") },
+      expected: path.join(home, "AppData", "Roaming", "skills-manager", "repo-config.json"),
+    },
+    {
+      platform: "linux",
+      env: { XDG_CONFIG_HOME: path.join(home, ".config-custom") },
+      expected: path.join(home, ".config-custom", "skills-manager", "repo-config.json"),
+    },
+  ];
+
+  for (const item of cases) {
+    const reads = [];
+    const result = defaultDataDirectory({
+      ...item,
+      home,
+      readFileSync(configPath) {
+        reads.push(configPath);
+        return JSON.stringify({ repo_path: configuredRepo });
+      },
+    });
+    assert.deepEqual(reads, [item.expected]);
+    assert.equal(result, configuredRepo);
+  }
+});
+
+test("defaultDataDirectory preserves the home Skills Manager fallback", () => {
+  const home = path.join(path.parse(process.cwd()).root, "Users", "example");
+  assert.equal(
+    defaultDataDirectory({
+      platform: "linux",
+      env: {},
+      home,
+      readFileSync() {
+        throw new Error("No repo config");
+      },
+    }),
+    path.join(home, ".skills-manager"),
+  );
+});
+
+test("skillsManagerConfigPaths follows each platform's config directory semantics", () => {
+  const home = path.join(path.parse(process.cwd()).root, "Users", "example");
+  const appData = path.join(home, "AppData", "Roaming");
+  const xdg = path.join(home, ".config-custom");
+
+  assert.deepEqual(
+    core.skillsManagerConfigPaths({
+      platform: "win32",
+      env: { APPDATA: appData, XDG_CONFIG_HOME: xdg },
+      home,
+    }),
+    [path.join(appData, "skills-manager", "repo-config.json")],
+  );
+  assert.deepEqual(
+    core.skillsManagerConfigPaths({
+      platform: "darwin",
+      env: { APPDATA: appData, XDG_CONFIG_HOME: xdg },
+      home,
+    }),
+    [path.join(home, "Library", "Application Support", "skills-manager", "repo-config.json")],
+  );
+  assert.deepEqual(
+    core.skillsManagerConfigPaths({ platform: "linux", env: { APPDATA: appData }, home }),
+    [path.join(home, ".config", "skills-manager", "repo-config.json")],
+  );
+});
+
+test("path identities fold case on win32 but preserve case on darwin and linux", () => {
+  assert.equal(typeof core.pathIdentity, "function");
+  const upper = path.join(path.parse(process.cwd()).root, "Skills", "A");
+  const lower = path.join(path.parse(process.cwd()).root, "Skills", "a");
+
+  assert.equal(core.pathIdentity(upper, "win32"), core.pathIdentity(lower, "win32"));
+  assert.notEqual(core.pathIdentity(upper, "darwin"), core.pathIdentity(lower, "darwin"));
+  assert.notEqual(core.pathIdentity(upper, "linux"), core.pathIdentity(lower, "linux"));
+});
+
+test("stable local keys use the platform path identity", () => {
+  assert.equal(typeof core.stableLocalKey, "function");
+  const upper = path.join(path.parse(process.cwd()).root, "Skills", "A");
+  const lower = path.join(path.parse(process.cwd()).root, "Skills", "a");
+
+  assert.equal(core.stableLocalKey(upper, "win32"), core.stableLocalKey(lower, "win32"));
+  assert.notEqual(core.stableLocalKey(upper, "darwin"), core.stableLocalKey(lower, "darwin"));
+});
+
+test("package requires Node 24 for node:sqlite", async () => {
+  const packageJson = JSON.parse(
+    await readFile(new URL("../../package.json", import.meta.url), "utf8"),
+  );
+  assert.equal(packageJson.engines?.node, ">=24");
+});
+
+
+async function caseVariantFixture() {
+  const root = await import("node:fs/promises").then(({ mkdtemp }) =>
+    mkdtemp(path.join(os.tmpdir(), "skill-center-case-test-")),
+  );
+  const upper = path.join(root, "A");
+  const lower = path.join(root, "a");
+  await mkdir(upper, { recursive: true });
+  await mkdir(lower, { recursive: true });
+  const markdown = "---\nname: case-skill\ndescription: Case-sensitive skill.\n---\n";
+  await writeFile(path.join(upper, "SKILL.md"), markdown);
+  await writeFile(path.join(lower, "SKILL.md"), markdown);
+  return { root, upper, lower };
+}
+
+function createManagedSkillsTable(store) {
+  store.db.exec(`
+    CREATE TABLE skills (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT,
+      source_ref TEXT,
+      source_ref_resolved TEXT,
+      source_subpath TEXT,
+      source_revision TEXT,
+      central_path TEXT NOT NULL UNIQUE,
+      content_hash TEXT
+    )
+  `);
+}
+
+function insertManagedSkill(store, { id, centralPath }) {
+  store.db
+    .prepare(`
+      INSERT INTO skills
+        (id, name, description, source_ref, source_ref_resolved, source_subpath,
+         source_revision, central_path, content_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    .run(id, id, "Managed skill", null, null, null, null, centralPath, `${id}-hash`);
+}
+
+test("scanSkills preserves case-distinct paths on darwin and deduplicates them on win32", async () => {
+  const { root, upper, lower } = await caseVariantFixture();
+  const store = new SkillCenterStore(path.join(root, "catalog.db"));
+  const canonicalizePath = async (value) => path.resolve(value);
+
+  const darwin = await scanSkills({
+    roots: [upper, lower],
+    store,
+    platform: "darwin",
+    canonicalizePath,
+  });
+  const win32 = await scanSkills({
+    roots: [upper, lower],
+    store,
+    platform: "win32",
+    canonicalizePath,
+  });
+
+  assert.equal(darwin.skills.length, 2);
+  assert.equal(win32.skills.length, 1);
+  store.close();
+});
+
+test("managed source maps preserve case on darwin and fold it on win32", async () => {
+  const root = await import("node:fs/promises").then(({ mkdtemp }) =>
+    mkdtemp(path.join(os.tmpdir(), "skill-center-managed-map-test-")),
+  );
+  const upper = path.join(path.parse(process.cwd()).root, "Skills", "A");
+  const lower = path.join(path.parse(process.cwd()).root, "Skills", "a");
+
+  for (const [platform, expectedSize] of [["darwin", 2], ["win32", 1]]) {
+    const store = new SkillCenterStore(path.join(root, `${platform}.db`), { platform });
+    createManagedSkillsTable(store);
+    insertManagedSkill(store, { id: "upper", centralPath: upper });
+    insertManagedSkill(store, { id: "lower", centralPath: lower });
+    assert.equal(store.getManagedSkillSources().size, expectedSize);
+    store.close();
+  }
+});
+
+test("scanSkills uses the injected platform for managed source lookup", async () => {
+  const { root, upper, lower } = await caseVariantFixture();
+  const canonicalizePath = async (value) => path.resolve(value);
+
+  for (const [platform, expectedId] of [
+    ["darwin", core.stableLocalKey(upper, "darwin")],
+    ["win32", "managed-lower"],
+  ]) {
+    const store = new SkillCenterStore(path.join(root, `${platform}-lookup.db`), {
+      platform,
+      canonicalizePathSync: (value) => path.resolve(value),
+    });
+    createManagedSkillsTable(store);
+    insertManagedSkill(store, { id: "managed-lower", centralPath: lower });
+    const result = await scanSkills({ roots: [upper], store, platform, canonicalizePath });
+    assert.equal(result.skills[0].id, expectedId);
+    store.close();
+  }
+});
+
+test("scanSkills preserves an explicit source repo path when the root is the skill", async () => {
+  const parent = await import("node:fs/promises").then(({ mkdtemp }) =>
+    mkdtemp(path.join(os.tmpdir(), "skill-center-root-source-test-")),
+  );
+  const skillRoot = path.join(parent, "tauri");
+  await mkdir(skillRoot);
+  await writeFile(
+    path.join(skillRoot, "SKILL.md"),
+    "---\nname: tauri\ndescription: Build Tauri applications.\n---\n",
+  );
+  await writeFile(
+    path.join(skillRoot, ".skill-source.json"),
+    JSON.stringify({
+      repo_url: "https://github.com/example/skills",
+      repo_path: "skills/tauri",
+      commit: "source-commit",
+    }),
+  );
+  const store = new SkillCenterStore(path.join(parent, "catalog.db"));
+
+  const result = await scanSkills({ roots: [skillRoot], store });
+
+  assert.equal(result.skills[0].source.repo_path, "skills/tauri");
+  store.close();
+});
+
+
+test("installSkills replace removes a stale lock entry with the same invoke name", async () => {
+  const root = await import("node:fs/promises").then(({ mkdtemp }) =>
+    mkdtemp(path.join(os.tmpdir(), "skill-center-replace-lock-test-")),
+  );
+  const projectPath = path.join(root, "project");
+  const sourcePath = path.join(root, "new-source");
+  const installedPath = path.join(projectPath, ".agents", "skills", "tauri");
+  const statePath = path.join(projectPath, ".skill-center");
+  await mkdir(sourcePath, { recursive: true });
+  await mkdir(installedPath, { recursive: true });
+  await mkdir(statePath, { recursive: true });
+  await writeFile(path.join(sourcePath, "SKILL.md"), "---\nname: tauri\ndescription: New Tauri skill.\n---\n");
+  await writeFile(path.join(installedPath, "SKILL.md"), "---\nname: tauri\ndescription: Old Tauri skill.\n---\n");
+  await writeFile(
+    path.join(statePath, "skills.lock.json"),
+    `${JSON.stringify({
+      version: 1,
+      skills: [
+        { id: "old", invoke_name: "tauri", installed_path: ".agents/skills/tauri" },
+        { id: "keep", invoke_name: "other", installed_path: ".agents/skills/other" },
+      ],
+    }, null, 2)}\n`,
+  );
+  const skill = {
+    id: "new",
+    invoke_name: "tauri",
+    original_name: "tauri",
+    original_description: "New Tauri skill.",
+    source_path: sourcePath,
+    source: {
+      repo_url: "https://github.com/example/new-skills",
+      repo_path: "packages/new-tauri",
+      commit: "new-commit",
+    },
+    content_hash: "new-source-hash",
+    translation_status: "missing",
+  };
+
+  const result = await installSkills({
+    projectPath,
+    skills: [skill],
+    skillIds: [skill.id],
+    conflictPolicy: "replace",
+  });
+
+  assert.deepEqual(result, { installed: ["tauri"], kept: [], conflicts: ["tauri"] });
+  const lock = JSON.parse(await readFile(path.join(statePath, "skills.lock.json"), "utf8"));
+  assert.deepEqual(lock.skills.map((entry) => entry.id), ["keep", "new"]);
+  assert.equal(lock.skills.find((entry) => entry.id === "new").source.repo_path, "packages/new-tauri");
+});
+
+
+test("installSkills uses the injected platform for trusted project identity", async () => {
+  const temporaryRoot = await import("node:fs/promises").then(({ mkdtemp }) =>
+    mkdtemp(path.join(os.tmpdir(), "skill-center-trusted-case-test-")),
+  );
+  const root = await import("node:fs/promises").then(({ realpath }) => realpath(temporaryRoot));
+  const upper = path.join(root, "A");
+  const lower = path.join(root, "a");
+  await mkdir(upper, { recursive: true });
+  await mkdir(lower, { recursive: true });
+  const canonicalizeProjectPath = async (value) => path.resolve(value);
+  const options = {
+    projectPath: upper,
+    trustedProjectPath: lower,
+    skills: [],
+    skillIds: [],
+    canonicalizeProjectPath,
+  };
+
+  await assert.rejects(
+    installSkills({ ...options, platform: "darwin" }),
+    /does not match the connected project/,
+  );
+  assert.deepEqual(await installSkills({ ...options, platform: "win32" }), {
+    installed: [],
+    kept: [],
+    conflicts: [],
+  });
 });

@@ -45,5 +45,16 @@ test("STDIO server completes initialize and tools/list JSON-RPC round trips", as
   await once(server, "exit");
 
   assert.equal(lines[0].result.serverInfo.name, "codex-chinese-skill-center");
-  assert.equal(lines[1].result.tools.length, 7);
+  assert.equal(lines[0].result.serverInfo.version, "0.3.0");
+  assert.equal(lines[1].result.tools.length, 14);
+});
+
+test("plugin skill routes Chinese optimization and multi-skill requests through the MCP panel", async () => {
+  const skill = await readFile(path.resolve("skills/manage-skills/SKILL.md"), "utf8");
+  assert.match(skill, /description:\s*Use when.*(?:中文|翻译|优化).*多技能/i);
+  assert.match(skill, /open_skill_center/);
+  assert.match(skill, /start_localization_job/);
+  assert.match(skill, /get_localization_job/);
+  assert.match(skill, /prepare_invocation/);
+  assert.match(skill, /不得.*仅.*剪贴板|不能.*只.*复制/);
 });

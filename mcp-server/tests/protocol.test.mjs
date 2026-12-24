@@ -40,10 +40,17 @@ test("tools/list separates model generation save from app-only manual editing", 
     [
       "open_skill_center",
       "list_skills",
+      "get_invocation_draft",
+      "ack_invocation_draft",
+      "mark_invocation_sent",
+      "get_localization_status",
+      "start_localization_job",
+      "get_localization_job",
       "save_localizations",
       "save_localization_edits",
       "install_skills",
       "prepare_invocation",
+      "review_skill",
       "get_update_status",
     ],
   );
@@ -51,11 +58,94 @@ test("tools/list separates model generation save from app-only manual editing", 
   assert.equal(result.tools[0]._meta["openai/outputTemplate"], MCP_UI_URI);
   const modelSave = result.tools.find((tool) => tool.name === "save_localizations");
   const manualSave = result.tools.find((tool) => tool.name === "save_localization_edits");
+  const invocationDraft = result.tools.find((tool) => tool.name === "get_invocation_draft");
+  const invocationAck = result.tools.find((tool) => tool.name === "ack_invocation_draft");
+  const invocationSent = result.tools.find((tool) => tool.name === "mark_invocation_sent");
+  const localizationStatus = result.tools.find((tool) => tool.name === "get_localization_status");
+  const localizationStart = result.tools.find((tool) => tool.name === "start_localization_job");
+  const localizationJob = result.tools.find((tool) => tool.name === "get_localization_job");
   assert.deepEqual(modelSave._meta.ui.visibility, ["model"]);
   assert.equal(Object.hasOwn(modelSave._meta, "openai/outputTemplate"), false);
   assert.deepEqual(modelSave.inputSchema.required, ["request_id", "items"]);
   assert.deepEqual(manualSave._meta.ui.visibility, ["app"]);
   assert.equal(manualSave._meta["openai/widgetAccessible"], true);
+  assert.deepEqual(invocationDraft._meta.ui.visibility, ["app"]);
+  assert.equal(invocationDraft._meta["openai/widgetAccessible"], true);
+  assert.deepEqual(invocationAck._meta.ui.visibility, ["app"]);
+  assert.equal(invocationAck._meta["openai/widgetAccessible"], true);
+  assert.deepEqual(invocationSent._meta.ui.visibility, ["app"]);
+  assert.equal(invocationSent._meta["openai/widgetAccessible"], true);
+  assert.deepEqual(localizationStatus._meta.ui.visibility, ["app"]);
+  assert.equal(localizationStatus._meta["openai/widgetAccessible"], true);
+  assert.deepEqual(localizationStart._meta.ui.visibility, ["model", "app"]);
+  assert.equal(localizationStart._meta["openai/widgetAccessible"], true);
+  assert.deepEqual(localizationJob._meta.ui.visibility, ["model", "app"]);
+  assert.equal(localizationJob._meta["openai/widgetAccessible"], true);
+  store.close();
+});
+
+test("an already-open widget can fetch an invocation draft written by the desktop store", async () => {
+  const { runtime, project, store } = await runtimeFixture();
+  const opened = await runtime.callTool("open_skill_center", { project_path: project });
+  const skillId = opened.structuredContent.skills[0].id;
+  const canonicalProject = await realpath(project);
+  const desktopStore = new SkillCenterStore(store.databasePath);
+  const externalDraft = {
+    id: "desktop-draft",
+    project_path: canonicalProject,
+    ordered_items: [{ kind: "skill", id: skillId }],
+    ordered_skill_ids: [skillId],
+    invoke_names: ["frontend-design"],
+    task_text: "同步到已打开的面板",
+    message: "$frontend-design\n\n同步到已打开的面板",
+    missing_collection_ids: [],
+    missing_skill_ids: [],
+    empty_collection_ids: [],
+    created_at: "2026-08-14T00:00:00.000Z",
+  };
+  desktopStore.saveInvocationDraft(externalDraft);
+
+  const synced = await runtime.callTool("get_invocation_draft", {
+    project_path: project,
+    after_id: "previous-draft",
+  });
+  assert.deepEqual(synced.structuredContent.pending_invocation, {
+    ...externalDraft,
+    status: "pending",
+    acknowledged_at: null,
+    sent_at: null,
+  });
+
+  const unchanged = await runtime.callTool("get_invocation_draft", {
+    project_path: project,
+    after_id: externalDraft.id,
+  });
+  assert.equal(unchanged.structuredContent.pending_invocation, null);
+  desktopStore.close();
+  store.close();
+});
+
+test("widget acknowledgement and send tools update the durable invocation draft", async () => {
+  const { runtime, project, store } = await runtimeFixture();
+  const opened = await runtime.callTool("open_skill_center", { project_path: project });
+  const skillId = opened.structuredContent.skills[0].id;
+  const prepared = await runtime.callTool("prepare_invocation", {
+    project_path: project,
+    ordered_skill_ids: [skillId],
+    task_text: "验证同步回执",
+  });
+  const id = prepared.structuredContent.id;
+  const acknowledged = await runtime.callTool("ack_invocation_draft", {
+    project_path: project,
+    draft_id: id,
+  });
+  assert.equal(acknowledged.structuredContent.invocation_draft.status, "acknowledged");
+  const sent = await runtime.callTool("mark_invocation_sent", {
+    project_path: project,
+    draft_id: id,
+  });
+  assert.equal(sent.structuredContent.invocation_draft.status, "sent");
+  assert.equal(store.getInvocationDraft(id).status, "sent");
   store.close();
 });
 
@@ -166,6 +256,14 @@ test("valid model localization request survives refresh, saves forced values onc
   });
 
   assert.equal(saved.structuredContent.saved, 1);
+  const completed = await runtime.callTool("get_localization_status", {
+    request_id: firstRequest.request_id,
+  });
+  assert.deepEqual(completed.structuredContent, {
+    request_id: firstRequest.request_id,
+    status: "completed",
+    saved: 1,
+  });
   const localization = store.getLocalizations().get(skill.id);
   assert.equal(localization.status, "generated");
   assert.equal(localization.quality_version, 2);
@@ -177,6 +275,91 @@ test("valid model localization request survives refresh, saves forced values onc
     /authorization|expired|used|unknown|replay/i,
   );
   assert.equal(store.getLocalizations().size, 1);
+  store.close();
+});
+
+test("durable localization job advances batches and survives an MCP runtime restart", async () => {
+  const { runtime, project, skillsRoot, store } = await runtimeFixture();
+  for (let index = 2; index <= 6; index += 1) {
+    const skill = path.join(skillsRoot, `skill-${index}`);
+    await mkdir(skill, { recursive: true });
+    await writeFile(
+      path.join(skill, "SKILL.md"),
+      `---\nname: skill-${index}\ndescription: Perform concrete task ${index}.\n---\n`,
+    );
+  }
+
+  await runtime.callTool("open_skill_center", { project_path: project });
+  const started = await runtime.callTool("start_localization_job", { project_path: project });
+  const firstJob = started.structuredContent.localization_job;
+  assert.equal(started.structuredContent.project.path, await realpath(project));
+  assert.equal(firstJob.status, "running");
+  assert.equal(firstJob.total, 6);
+  assert.equal(firstJob.completed, 0);
+  assert.equal(firstJob.percent, 0);
+  assert.equal(firstJob.current_batch.skill_ids.length, 5);
+  assert.equal(typeof firstJob.current_batch.prompt, "string");
+
+  const catalog = await runtime.callTool("list_skills", { project_path: project });
+  const skillsById = new Map(catalog.structuredContent.skills.map((skill) => [skill.id, skill]));
+  const firstSaved = await runtime.callTool("save_localizations", {
+    request_id: firstJob.current_batch.request_id,
+    items: firstJob.current_batch.skill_ids.map((id) => generatedItem(skillsById.get(id))),
+  });
+  const advanced = firstSaved.structuredContent.localization_job;
+  assert.equal(advanced.status, "running");
+  assert.equal(advanced.completed, 5);
+  assert.equal(advanced.current_batch.skill_ids.length, 1);
+
+  const restartedRuntime = createSkillCenterRuntime({
+    store,
+    roots: [{ path: skillsRoot, scope: "global" }],
+  });
+  const restored = await restartedRuntime.callTool("get_localization_job", {
+    project_path: project,
+    job_id: firstJob.id,
+  });
+  assert.equal(restored.structuredContent.localization_job.completed, 5);
+  const finalBatch = restored.structuredContent.localization_job.current_batch;
+  const completed = await restartedRuntime.callTool("save_localizations", {
+    request_id: finalBatch.request_id,
+    items: finalBatch.skill_ids.map((id) => generatedItem(skillsById.get(id))),
+  });
+  assert.equal(completed.structuredContent.localization_job.status, "completed");
+  assert.equal(completed.structuredContent.localization_job.completed, 6);
+  assert.equal(completed.structuredContent.localization_job.percent, 100);
+  assert.equal(completed.structuredContent.localization_job.current_batch, null);
+  store.close();
+});
+
+test("MCP panel adopts a queued localization job created by the desktop app", async () => {
+  const { runtime, project, store } = await runtimeFixture();
+  await runtime.callTool("open_skill_center", { project_path: project });
+  const canonicalProject = await realpath(project);
+  const timestamp = "2026-08-16T00:00:00.000Z";
+  store.saveLocalizationJob({
+    id: "desktop-queued-job",
+    project_path: canonicalProject,
+    status: "queued",
+    total: 0,
+    completed: 0,
+    failed: 0,
+    next_index: 0,
+    candidates: [],
+    current_batch: null,
+    error: null,
+    created_at: timestamp,
+    updated_at: timestamp,
+    completed_at: null,
+  });
+
+  const adopted = await runtime.callTool("get_localization_job", {
+    project_path: project,
+    job_id: "desktop-queued-job",
+  });
+  assert.equal(adopted.structuredContent.localization_job.status, "running");
+  assert.equal(adopted.structuredContent.localization_job.total, 1);
+  assert.equal(adopted.structuredContent.localization_job.current_batch.skill_ids.length, 1);
   store.close();
 });
 
@@ -318,9 +501,9 @@ test("catalog provides a capped server-built localization request and excludes e
 
   assert.deepEqual(
     { count: request.count, total: request.total },
-    { count: 20, total: 21 },
+    { count: 5, total: 21 },
   );
-  assert.equal(request.skill_ids.length, 20);
+  assert.equal(request.skill_ids.length, 5);
   assert.equal(request.skill_ids.includes("source-unconfirmed::edited"), false);
   assert.match(request.prompt, /Perform concrete task 1\./);
   assert.equal(
@@ -371,7 +554,7 @@ test("catalog requests regeneration for a version 2 localization without a persi
 
   assert.equal(
     catalog.structuredContent.localization_request.skill_ids.includes(
-      "source-unconfirmed::frontend-design",
+      catalog.structuredContent.skills[0].id,
     ),
     true,
   );

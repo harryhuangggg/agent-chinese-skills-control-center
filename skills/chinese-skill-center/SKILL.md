@@ -12,4 +12,5 @@ description: 打开中文技能目录，按来源仓库或自定义集合选择�
 3. 安装前让用户确认所选技能和冲突策略，再调用 `install_skills`。
 4. 多技能调用必须保留用户排列的顺序；调用 `prepare_invocation` 后，由面板确认并发送返回的 `message`。
 5. 如果返回 `missing_skill_ids`，先提示安装，不得跳过缺失技能。
-6. 自动翻译调用 `save_localizations` 时使用 `generated`；用户亲自修改的内容使用 `edited`，不得用自动结果覆盖。
+6. 中文优化用 `start_localization_job` 启动，按批次授权调用 `save_localizations`，用 `get_localization_job` 查看进度。面板手动编辑使用 `save_localization_edits`，不得自动覆盖人工内容。
+7. 技能体检读取 `list_skills` 的 `health`。用户确认后才能通过 `review_skill` 折叠、恢复副本或确认、撤销候选来源。折叠保留文件。
