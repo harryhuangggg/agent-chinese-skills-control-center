@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   cp,
+  lstat,
   mkdir,
   readFile,
   rename,
@@ -55,7 +56,45 @@ async function validateServer(nodePath, serverPath) {
   }
 }
 
-async function replacePluginPayload({ projectRoot, pluginTarget, nodePath }) {
+// Windows can lock the current working directory of an active MCP process.
+// Leave the root in place and publish the manifest last. Other files are untouched.
+async function replaceBusyPayload(pluginTarget, staging, backup, move) {
+  const info = await lstat(pluginTarget);
+  if (info.isSymbolicLink() || !info.isDirectory()) throw Error("Invalid plugin directory");
+  await mkdir(backup);
+  const undo = [];
+  const cleanup = async () => {
+    await rm(staging, { recursive: true, force: true });
+    await rm(backup, { recursive: true, force: true });
+  };
+  async function rollback() {
+    const failures = [];
+    for (const [from, to] of undo.reverse()) {
+      try { await move(from, to); } catch (error) { failures.push(error); }
+    }
+    if (failures.length) {
+      throw new AggregateError(failures, "Incomplete recovery. Preserve " + backup + " and " + staging);
+    }
+    await cleanup();
+  }
+  async function swap(from, to) {
+    await move(from, to);
+    undo.push([to, from]);
+  }
+  try {
+    for (const name of ["mcp-server", "skills", ".mcp.json", ".codex-plugin"]) {
+      const target = path.join(pluginTarget, name);
+      if (await pathExists(target)) await swap(target, path.join(backup, name));
+      await swap(path.join(staging, name), target);
+    }
+  } catch (error) {
+    await rollback();
+    throw error;
+  }
+  return { commit: cleanup, rollback };
+}
+
+async function replacePluginPayload({ projectRoot, pluginTarget, nodePath, move }) {
   const pluginsRoot = path.dirname(pluginTarget);
   const token = randomUUID().replaceAll("-", "");
   const staging = path.join(pluginsRoot, `.${PLUGIN_NAME}.staging-${token}`);
@@ -94,7 +133,13 @@ async function replacePluginPayload({ projectRoot, pluginTarget, nodePath }) {
     await writeFile(path.join(staging, ".mcp.json"), `${JSON.stringify(mcpConfig, null, 2)}\n`, "utf8");
 
     if (await pathExists(pluginTarget)) {
-      await rename(pluginTarget, backup);
+      try {
+        await move(pluginTarget, backup);
+      } catch (error) {
+        if (error.code !== "EBUSY") throw error;
+        // The fallback owns both directories from here, including recovery on failure.
+        return replaceBusyPayload(pluginTarget, staging, backup, move);
+      }
       movedExisting = true;
     }
     await rename(staging, pluginTarget);
@@ -166,6 +211,7 @@ async function updateMarketplace(marketplacePath) {
 }
 
 function registerPlugin(marketplaceName) {
+  if (!/^[a-zA-Z0-9_.-]+$/.test(marketplaceName)) throw Error("Invalid marketplace name");
   const command = process.platform === "win32" ? "codex.cmd" : "codex";
   const result = spawnSync(command, ["plugin", "add", `${PLUGIN_NAME}@${marketplaceName}`], {
     encoding: "utf8",
@@ -186,6 +232,7 @@ export async function installSkillCenter({
   home,
   nodePath,
   skipRegister = false,
+  move = rename,
 }) {
   const sourceRoot = path.resolve(projectRoot);
   const targetHome = path.resolve(home);
@@ -196,6 +243,7 @@ export async function installSkillCenter({
   const pluginTarget = path.join(targetHome, "plugins", PLUGIN_NAME);
   const marketplacePath = path.join(targetHome, ".agents", "plugins", "marketplace.json");
   const pluginTransaction = await replacePluginPayload({
+    move,
     projectRoot: sourceRoot,
     pluginTarget,
     nodePath: resolvedNode,
@@ -203,11 +251,11 @@ export async function installSkillCenter({
   let marketplaceName;
   try {
     marketplaceName = await updateMarketplace(marketplacePath);
-    await pluginTransaction.commit();
   } catch (error) {
     await pluginTransaction.rollback();
     throw error;
   }
+  await pluginTransaction.commit();
   const registered = skipRegister ? false : registerPlugin(marketplaceName);
   return { pluginTarget, marketplacePath, nodePath: resolvedNode, registered };
 }

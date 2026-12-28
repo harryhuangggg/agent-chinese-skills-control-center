@@ -210,3 +210,34 @@ test("widget prefers a pending desktop draft over stale persisted widget state",
     task: pendingDraft.task_text,
   });
 });
+
+async function searchFixture() {
+  const html = await readFile(new URL("../ui.html", import.meta.url), "utf8");
+  const source = html.split("/* catalog-search:start */")[1].split("/* catalog-search:end */")[0];
+  const { searchIndex, findMatches } = Function(source + "; return { searchIndex, findMatches };")();
+  const index = searchIndex([
+    { id:"a", invoke_name:"slides", zh_name:"课件", zh_summary:"教学演示", source:{repo_url:"https://github.com/org/slides"}, translation_status:"edited" },
+    { id:"b", invoke_name:"ppt", use_cases:["课堂教学"], installed_in_project:true, translation_status:"generated" },
+    { id:"c", invoke_name:"paper", original_description:"Read papers", translation_status:"missing" },
+    { id:"d", invoke_name:"ppt", folded:true },
+  ], [{name:"学习资料",skill_ids:["a","c"]}]);
+  return (q, filter) => findMatches(index,q,filter).map(s=>s.id);
+}
+
+test("search ranks exact matches, combines Chinese terms and aliases and supports invocation prefixes", async () => {
+  const find = await searchFixture();
+  assert.deepEqual(find("ＰＰＴ  教学"),["b","a"]);
+  assert.deepEqual(find("  $SLI  "),["a"]);
+  assert.deepEqual(find("org/slides 课件"),["a"]);
+  assert.deepEqual(find("学习资料 papers"),["c"]);
+  assert.deepEqual(find("课件 papers"),[]);
+});
+
+test("search filters never surface folded copies or reorder the source index", async () => {
+  const find = await searchFixture();
+  assert.deepEqual(find("幻灯片","installed"),["b"]);
+  assert.deepEqual(find("PPT","available"),["a"]);
+  assert.deepEqual(find("","unknown"),["b","c"]);
+  assert.deepEqual(find("","translation"),["c"]);
+  assert.deepEqual(find(""),["a","b","c"]);
+});

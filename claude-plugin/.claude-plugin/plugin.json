@@ -1,0 +1,7 @@
+{
+  "name": "chinese-skill-center",
+  "version": "0.6.0",
+  "description": "中文技能中心，支持扫描、体检、翻译、项目安装和场景组合。",
+  "author": {"name": "Chinese Skill Center contributors"},
+  "license": "MIT"
+}

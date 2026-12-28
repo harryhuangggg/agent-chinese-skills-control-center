@@ -1,3 +1,5 @@
+import { clientConfig } from "./client.mjs";
+import { createScanCache, mapLimited } from "./scan-cache.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -132,37 +134,43 @@ async function resolveRootSource(root) {
   return { repo_url: null, repo_path: null, commit: null, demo_url: null };
 }
 
-async function resolveSkillSource(skillDirectory, root, fallback) {
-  let current = path.resolve(skillDirectory);
-  const boundary = path.resolve(root);
-  while (current.startsWith(boundary)) {
-    const source = await resolveRootSource(current);
-    if (source.repo_url) return source;
-
-    const pluginManifest = path.join(current, ".codex-plugin", "plugin.json");
-    if (await pathExists(pluginManifest)) {
-      try {
-        const parsed = JSON.parse(await readFile(pluginManifest, "utf8"));
-        const repoUrl = typeof parsed.repository === "string" ? parsed.repository : null;
-        const homepage = typeof parsed.homepage === "string" ? parsed.homepage : null;
-        if (repoUrl?.startsWith("http")) {
-          return {
-            method: "插件清单", repo_url: repoUrl.replace(/\.git$/, ""),
-            repo_path: null,
-            commit: null,
-            demo_url: homepage?.startsWith("http") ? homepage : null,
-          };
-        }
-      } catch {
-        // One malformed plugin manifest must not hide its remaining skills.
+async function directorySource(current) {
+  const source = await resolveRootSource(current);
+  if (source.repo_url) return source;
+  const pluginManifest = path.join(current, ".codex-plugin", "plugin.json");
+  if (await pathExists(pluginManifest)) {
+    try {
+      const parsed = JSON.parse(await readFile(pluginManifest, "utf8"));
+      const repoUrl = typeof parsed.repository === "string" ? parsed.repository : null;
+      const homepage = typeof parsed.homepage === "string" ? parsed.homepage : null;
+      if (repoUrl?.startsWith("http")) {
+        return {
+          method: "插件清单", repo_url: repoUrl.replace(/\.git$/, ""),
+          repo_path: null,
+          commit: null,
+          demo_url: homepage?.startsWith("http") ? homepage : null,
+        };
       }
+    } catch {
+      // One malformed plugin manifest must not hide its remaining skills.
     }
-    if (current === boundary) break;
-    const parent = path.dirname(current);
-    if (parent === current) break;
-    current = parent;
   }
-  return fallback;
+  return null;
+}
+
+function sourceResolver() {
+  const pending = new Map();
+  return async (directory, root) => {
+    let current = directory;
+    while (isWithin(root, current)) {
+      if (!pending.has(current)) pending.set(current, directorySource(current));
+      const source = await pending.get(current);
+      if (source) return source;
+      if (current === root) break;
+      current = path.dirname(current);
+    }
+    return { repo_url: null, repo_path: null, commit: null, demo_url: null };
+  };
 }
 
 async function findSkillDirectories(root) {
@@ -192,8 +200,11 @@ async function findSkillDirectories(root) {
   return { found, errors };
 }
 
-async function hashDirectory(directory) {
-  const hash = createHash("sha256");
+async function hashDirectory(directory, cache, pathKey, markdown) {
+  const files = [];
+  // A marker edit must invalidate even if the file's size and timestamp are preserved.
+  const signature = cache && createHash("sha256").update(markdown);
+
   let totalBytes = 0;
   async function visit(current, relative = "") {
     const entries = await readdir(current, { withFileTypes: true });
@@ -205,18 +216,30 @@ async function hashDirectory(directory) {
       if (entry.isDirectory()) {
         await visit(absolute, rel);
       } else if (entry.isFile()) {
-        const info = await stat(absolute);
-        totalBytes += info.size;
+        const info = await lstat(absolute, { bigint: true });
+        if (!info.isFile()) throw new Error("文件类型已变化，请刷新");
+        totalBytes += Number(info.size);
         if (totalBytes > MAX_SKILL_BYTES) {
           throw new Error(`Skill exceeds ${MAX_SKILL_BYTES} bytes`);
         }
-        hash.update(rel);
-        hash.update(await readFile(absolute));
+        signature?.update(JSON.stringify([rel, String(info.size), String(info.ino),
+          String(info.mtimeNs), String(info.ctimeNs)]));
+        files.push({ rel, absolute });
       }
     }
   }
   await visit(directory);
-  return { hash: hash.digest("hex"), totalBytes };
+  async function compute() {
+    // Keep the 0.3.0 lock format: traversal order and raw file bytes are significant.
+    const hash = createHash("sha256");
+    for (const { rel, absolute } of files) {
+      hash.update(rel);
+      hash.update(await readFile(absolute));
+    }
+    return hash.digest("hex");
+  }
+  const hash = cache ? await cache.resolve(pathKey, signature.digest("hex"), compute) : await compute();
+  return { hash, totalBytes };
 }
 
 export function skillsManagerConfigPaths({
@@ -285,6 +308,23 @@ export class SkillCenterStore {
     this.db.exec(`
       PRAGMA journal_mode=WAL;
       PRAGMA busy_timeout=5000;
+      CREATE TABLE IF NOT EXISTS skill_center_favorites (
+        skill_id TEXT PRIMARY KEY
+      );
+      CREATE TABLE IF NOT EXISTS skill_center_scenarios (
+        id TEXT PRIMARY KEY,
+        project_path TEXT NOT NULL,
+        name TEXT NOT NULL COLLATE NOCASE,
+        skill_ids TEXT NOT NULL,
+        task_text TEXT NOT NULL,
+        UNIQUE(project_path, name)
+      );
+      CREATE TABLE IF NOT EXISTS skill_scan_cache (
+        path_hash TEXT PRIMARY KEY,
+        signature TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        updated INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS catalog_reviews (
         skill_id TEXT PRIMARY KEY,
         confirmed_url TEXT,
@@ -651,6 +691,85 @@ export class SkillCenterStore {
     return this.getInvocationDraft(id);
   }
 
+  panelData(project, redirects) {
+    const paths = equivalentProjectPaths(project);
+    const recent = new Map();
+    const sent = this.db.prepare(`
+      SELECT ordered_skill_ids_json, sent_at FROM invocation_drafts
+      WHERE project_path IN (${paths.map(() => "?").join(",")})
+        AND status='sent' AND sent_at IS NOT NULL
+      ORDER BY sent_at DESC, rowid DESC LIMIT 200
+    `).all(...paths);
+    for (const row of sent) {
+      for (const key of JSON.parse(row.ordered_skill_ids_json)) {
+        const id = redirects[key] ?? key;
+        if (!recent.has(id)) recent.set(id, { id, sent_at: row.sent_at });
+      }
+      if (recent.size >= 24) break;
+    }
+    const favorites = this.db.prepare(
+      "SELECT skill_id FROM skill_center_favorites ORDER BY rowid DESC"
+    ).all().map(row => redirects[row.skill_id] ?? row.skill_id);
+    const scenarios = this.db.prepare(
+      "SELECT id, name, skill_ids, task_text FROM skill_center_scenarios WHERE project_path=? ORDER BY rowid DESC"
+    ).all(project).map(row => ({
+      ...row, skill_ids: JSON.parse(row.skill_ids).map(id => redirects[id] ?? id),
+    }));
+    return { favorites: [...new Set(favorites)], recent: [...recent.values()].slice(0, 24), scenarios };
+  }
+
+  updatePanel(project, args, known, redirects) {
+    const { action, skill_id: id } = args;
+    switch (action) {
+      case "read": break;
+      case "favorite":
+        if (!known.has(id)) throw Error("技能已失效，请刷新目录");
+        this.db.prepare("INSERT OR IGNORE INTO skill_center_favorites VALUES (?)").run(id);
+        break;
+      case "unfavorite": {
+        if (!id) throw Error("请选择技能");
+        const remove = this.db.prepare("DELETE FROM skill_center_favorites WHERE skill_id=?");
+        remove.run(id);
+        for (const [old, current] of Object.entries(redirects)) if (current === id) remove.run(old);
+        break;
+      }
+      case "save": {
+        const name = args.name?.trim();
+        const task = args.task_text ?? "";
+        const ids = args.skill_ids;
+        if (!name || name.length > 60 || typeof task !== "string" || task.length > 10000)
+          throw Error("组合名称为 1–60 字，任务说明最多 10000 字");
+        if (!Array.isArray(ids) || !ids.length || ids.some(key=>!known.has(key)))
+          throw Error("请选择有效的技能");
+        const keys = [...new Set(ids)];
+        if (new Set(keys.map(key=>known.get(key))).size !== keys.length)
+          throw Error("同名技能只可选择一个版本");
+        const values = [name, JSON.stringify(keys), task];
+        try {
+          if (args.scenario_id) {
+            const updated = this.db.prepare(`UPDATE skill_center_scenarios SET name=?, skill_ids=?, task_text=?
+              WHERE id=? AND project_path=?`).run(...values, args.scenario_id, project);
+            if (!updated.changes) throw Error("未找到本项目的组合");
+          } else {
+            this.db.prepare(`INSERT INTO skill_center_scenarios (name,skill_ids,task_text,id,project_path)
+              VALUES (?,?,?,?,?)`).run(...values, randomUUID(), project);
+          }
+        } catch (error) {
+          if (error.errcode === 2067) throw Error("本项目已有同名组合，请换个名称或更新原组合");
+          throw error;
+        }
+        break;
+      }
+      case "delete":
+        if (!args.scenario_id || !this.db.prepare(
+          "DELETE FROM skill_center_scenarios WHERE id=? AND project_path=?"
+        ).run(args.scenario_id, project).changes) throw Error("未找到本项目的组合");
+        break;
+      default: throw Error("未知面板操作");
+    }
+    return this.panelData(project, redirects);
+  }
+
   saveLocalizationJob(job) {
     this.db
       .prepare(`
@@ -756,6 +875,7 @@ export async function scanSkills({
   platform = store.platform ?? process.platform,
   readSkillDocument = readFile,
   collectLocalizationEvidence = false,
+  forceRefresh = false,
   canonicalizePath = realpath,
 }) {
   const localizations = store.getLocalizations();
@@ -764,87 +884,104 @@ export async function scanSkills({
   const errors = [];
   const seenPaths = new Set();
   const excerpts = new Map();
-  for (const rootEntry of roots) {
-    const requestedRoot = path.resolve(typeof rootEntry === "string" ? rootEntry : rootEntry.path);
-    const scope = typeof rootEntry === "string" ? "global" : (rootEntry.scope ?? "global");
-    if (!(await pathExists(requestedRoot))) continue;
-    const root = await canonicalizePath(requestedRoot);
-    const rootSource = await resolveRootSource(root);
-    const discovery = await findSkillDirectories(root);
-    errors.push(...discovery.errors);
-    for (const item of discovery.found) {
-      const canonical = await canonicalizePath(item.directory).catch(() => path.resolve(item.directory));
-      const pathKey = pathIdentity(canonical, platform);
-      if (seenPaths.has(pathKey)) continue;
-      seenPaths.add(pathKey);
-      try {
-        const source = await resolveSkillSource(item.directory, root, rootSource);
-        const managed = managedSources.get(pathIdentity(canonical, platform));
-        const documentPath = path.join(item.directory, item.marker);
-        let markdown = "";
-        let documentReadError = null;
-        try {
-          markdown = await readSkillDocument(documentPath, "utf8");
-        } catch (error) {
-          documentReadError = error;
-          errors.push({ path: documentPath, error: error.message });
-        }
-        const metadata = documentReadError ? {} : parseFrontmatter(markdown);
-        const invokeName = managed?.name || metadata.name || path.basename(item.directory);
-        const relativePath = normalizedSlashes(path.relative(root, item.directory));
-        const rawRepo = sourceKey(managed?.repo_url) ? managed.repo_url.replace(/\.git$/, "") : source.repo_url;
-        const repoUrl = sourceKey(rawRepo) ? rawRepo : null;
-        const key = sourceKey(repoUrl) ?? "source-unconfirmed";
-        const legacy_id = managed?.id || `${key}::${relativePath || invokeName}`;
-        const id = managed?.id || (repoUrl ? legacy_id : stableLocalKey(canonical, platform));
-        const content = documentReadError
-          ? {
-            hash: createHash("sha256")
-              .update("unreadable-skill-document\0")
-              .update(managed?.id || canonical.toLowerCase())
-              .update("\0")
-              .update(managed?.content_hash || "")
-              .digest("hex"),
-            totalBytes: 0,
-          }
-          : await hashDirectory(item.directory);
-        if (collectLocalizationEvidence) excerpts.set(canonical, extractSkillExcerpt(markdown));
-        const repoPath = managed?.repo_path || source.repo_path || relativePath;
-        const commit = managed?.commit || source.commit;
-        const sourcePage = repoUrl
-          ? `${repoUrl}/tree/${commit || "main"}/${repoPath}`
-          : null;
-        skills.push({
-          id,
-          invoke_name: invokeName,
-          original_name: invokeName,
-          original_description: managed?.description || metadata.description || "",
-          legacy_id,
-          path_key: stableLocalKey(canonical, platform),
-          project_copy: scope === "project",
-          invalid_metadata: !metadata.name || !metadata.description || !/^[A-Za-z0-9][\w.-]*$/.test(metadata.name),
-          requirements: (metadata["required-tools"] || "").replace(/[\[\]"']/g, "").split(/[,\s]+/).filter(Boolean),
-          links: repoUrl ? [] : [...new Set(Array.from(markdown.matchAll(/https:\/\/github\.com\/[\w-]+\/[\w.-]+/gi),
-            match => match[0].replace(/\.+$/, "").replace(/\.git$/, "")))].slice(0, 5),
-          source: {
-            method: managed?.repo_url?.startsWith("http") ? "技能库" : source.method || (repoUrl ? "来源文件" : null),
-            repo_url: repoUrl,
-            repo_path: repoPath,
-            commit,
-            source_page_url: sourcePage,
-            demo_url: /^https:\/\//i.test(source.demo_url) ? source.demo_url : sourcePage || repoUrl,
-          },
-          source_path: canonical,
-          content_hash: content.hash,
-          total_bytes: content.totalBytes,
-          availability: scope,
-          group_ids: [key],
-        });
-      } catch (error) {
-        errors.push({ path: item.directory, error: error.message });
-      }
+  const cache = createScanCache(store.db, forceRefresh);
+  const resolveSource = sourceResolver();
+  const discoveries = await mapLimited(roots, async entry => {
+    const requested = path.resolve(typeof entry === "string" ? entry : entry.path);
+    const scope = typeof entry === "string" ? "global" : (entry.scope ?? "global");
+    try {
+      const root = await canonicalizePath(requested);
+      const discovery = await findSkillDirectories(root);
+      errors.push(...discovery.errors);
+      return discovery.found.map(item => ({ item, root, scope, namespace:entry.namespace }));
+    } catch (error) {
+      if (error.code !== "ENOENT") errors.push({ path: requested, error: error.message });
+      return [];
     }
-  }
+  });
+  const candidates = await mapLimited(discoveries.flat(), async entry => {
+    const dir = entry.item.directory;
+    const canonical = await canonicalizePath(dir).catch(() => path.resolve(dir));
+    return { ...entry, canonical, pathKey: pathIdentity(canonical, platform) };
+  });
+  const unique = candidates.filter(({ pathKey }) => {
+    if (seenPaths.has(pathKey)) return false;
+    seenPaths.add(pathKey);
+    return true;
+  });
+  const records = await mapLimited(unique, async ({ item, root, scope, canonical, pathKey, namespace }) => {
+    try {
+      const source = await resolveSource(item.directory, root);
+      const managed = managedSources.get(pathIdentity(canonical, platform));
+      const documentPath = path.join(item.directory, item.marker);
+      let markdown = "";
+      let documentReadError = null;
+      try {
+        markdown = await readSkillDocument(documentPath, "utf8");
+      } catch (error) {
+        documentReadError = error;
+        errors.push({ path: documentPath, error: error.message });
+      }
+      const metadata = documentReadError ? {} : parseFrontmatter(markdown);
+      const shortName = managed?.name || metadata.name || path.basename(item.directory);
+      const invokeName = namespace ? namespace + ":" + shortName : shortName;
+      const relativePath = normalizedSlashes(path.relative(root, item.directory));
+      const rawRepo = sourceKey(managed?.repo_url) ? managed.repo_url.replace(/\.git$/, "") : source.repo_url;
+      const repoUrl = sourceKey(rawRepo) ? rawRepo : null;
+      const key = sourceKey(repoUrl) ?? "source-unconfirmed";
+      const legacy_id = managed?.id || `${key}::${relativePath || invokeName}`;
+      const id = managed?.id || (repoUrl ? legacy_id : stableLocalKey(canonical, platform));
+      const content = documentReadError
+        ? {
+          hash: createHash("sha256")
+            .update("unreadable-skill-document\0")
+            .update(managed?.id || canonical.toLowerCase())
+            .update("\0")
+            .update(managed?.content_hash || "")
+            .digest("hex"),
+          totalBytes: 0,
+        }
+        : await hashDirectory(item.directory, cache, pathKey, markdown);
+      if (collectLocalizationEvidence) excerpts.set(canonical, extractSkillExcerpt(markdown));
+      const repoPath = managed?.repo_path || source.repo_path || relativePath;
+      const commit = managed?.commit || source.commit;
+      const sourcePage = repoUrl
+        ? `${repoUrl}/tree/${commit || "main"}/${repoPath}`
+        : null;
+      return {
+        id,
+        invoke_name: invokeName,
+        plugin_namespace: namespace || undefined,
+        original_name: invokeName,
+        original_description: managed?.description || metadata.description || "",
+        legacy_id,
+        path_key: stableLocalKey(canonical, platform),
+        project_copy: scope === "project",
+        invalid_metadata: !metadata.name || !metadata.description || !/^[A-Za-z0-9][\w.-]*$/.test(metadata.name),
+        requirements: (metadata["required-tools"] || "").replace(/[\[\]"']/g, "").split(/[,\s]+/).filter(Boolean),
+        links: repoUrl ? [] : [...new Set(Array.from(markdown.matchAll(/https:\/\/github\.com\/[\w-]+\/[\w.-]+/gi),
+          match => match[0].replace(/\.+$/, "").replace(/\.git$/, "")))].slice(0, 5),
+        source: {
+          method: managed?.repo_url?.startsWith("http") ? "技能库" : source.method || (repoUrl ? "来源文件" : null),
+          repo_url: repoUrl,
+          repo_path: repoPath,
+          commit,
+          source_page_url: sourcePage,
+          demo_url: /^https:\/\//i.test(source.demo_url) ? source.demo_url : sourcePage || repoUrl,
+        },
+        source_path: canonical,
+        content_hash: content.hash,
+        total_bytes: content.totalBytes,
+        availability: scope,
+        group_ids: [key],
+      };
+    } catch (error) {
+      errors.push({ path: item.directory, error: error.message });
+      return null;
+    }
+  });
+  skills.push(...records.filter(Boolean));
+  cache.flush();
   const aliases = new Map();
   for (const skill of skills) {
     const matches = aliases.get(skill.legacy_id) || [];
@@ -877,7 +1014,7 @@ export async function scanSkills({
     grouped.set(groupId, group);
   }
   const collections = store.listCollections();
-  const catalog = { skills, groups: [...grouped.values()], collections, errors, redirects };
+  const catalog = { skills, groups: [...grouped.values()], collections, errors, redirects, scan_stats: cache.stats };
   if (collectLocalizationEvidence) {
     localizationEvidenceByCatalog.set(catalog, new Map(skills.map(s => [s.id, excerpts.get(s.source_path)])));
   }
@@ -949,6 +1086,7 @@ async function ensureProjectDirectory(project, ...segments) {
 }
 
 export async function installSkills({
+  client = "codex",
   projectPath,
   trustedProjectPath = projectPath,
   skills,
@@ -979,7 +1117,7 @@ export async function installSkills({
     if (skill.project_copy) throw new Error("不能用项目副本替换自身");
     targets.add(name);
   }
-  const skillsRoot = await ensureProjectDirectory(project, ".agents", "skills");
+  const skillsRoot = await ensureProjectDirectory(project, clientConfig(client).directory, "skills");
   const stateRoot = await ensureProjectDirectory(project, ".skill-center");
   const stagingRoot = path.join(await ensureProjectDirectory(project, ".skill-center", ".staging"), randomUUID());
   let preserve = false;
@@ -1011,18 +1149,22 @@ export async function installSkills({
       }
       const staged = path.join(stagingRoot, "new", skill.invoke_name);
       await mkdir(path.dirname(staged), { recursive: true });
-      await safeCopySkill(skill.source_path, staged);
-      const metadataPath = path.join(staged, "agents", "openai.yaml");
-      await mkdir(path.dirname(metadataPath), { recursive: true });
-      const existingYaml = await readFile(metadataPath, "utf8").catch(() => "");
-      await writeFile(
-        metadataPath,
-        mergeOpenAiYaml(
-          existingYaml,
-          skill.zh_name || skill.original_name || skill.invoke_name,
-          skill.zh_summary || skill.original_description || `调用 ${skill.invoke_name}`,
-        ),
-      );
+      const verified = await safeCopySkill(skill.source_path, staged);
+      if (verified.hash !== skill.content_hash || (await hashDirectory(staged)).hash !== verified.hash)
+        throw new Error("来源内容已变化，请完整重扫后重试：" + skill.invoke_name);
+      if (client === "codex") {
+        const metadataPath = path.join(staged, "agents", "openai.yaml");
+        await mkdir(path.dirname(metadataPath), { recursive: true });
+        const existingYaml = await readFile(metadataPath, "utf8").catch(() => "");
+        await writeFile(
+          metadataPath,
+          mergeOpenAiYaml(
+            existingYaml,
+            skill.zh_name || skill.original_name || skill.invoke_name,
+            skill.zh_summary || skill.original_description || `调用 ${skill.invoke_name}`,
+          ),
+        );
+      }
       if (exists) {
         const backup = path.join(stagingRoot, "backup", skill.invoke_name);
         await mkdir(path.dirname(backup), { recursive: true });
@@ -1035,7 +1177,7 @@ export async function installSkills({
       installed.push(skill.invoke_name);
     }
 
-    const lockPath = path.join(stateRoot, "skills.lock.json");
+    const lockPath = path.join(stateRoot, clientConfig(client).lock);
     const previous = JSON.parse(await readFile(lockPath, "utf8").catch(error => {
       if (error.code !== "ENOENT") throw error;
       return '{"version":1,"skills":[]}';
@@ -1135,21 +1277,28 @@ export function expandInvocationSelection({ orderedItems, collections, skills })
   };
 }
 
-export function buildInvocationMessage({ skills, orderedSkillIds, taskText }) {
+export function buildInvocationMessage({ skills, orderedSkillIds, taskText, client = "codex" }) {
   const byId = new Map(skills.map((skill) => [skill.id, skill]));
   const missing = orderedSkillIds.filter((id) => {
     const skill = byId.get(id);
     return !skill || !new Set(["global", "plugin", "project"]).has(skill.availability);
   });
   if (missing.length) throw new Error(`Missing skills: ${missing.join(", ")}`);
-  const mentions = orderedSkillIds.map((id) => `$${byId.get(id).invoke_name}`).join(" ");
   const task = String(taskText || "").trim();
+  if (client === "claude") {
+    const names = orderedSkillIds.map(id=>byId.get(id).invoke_name);
+    if (names.some(name=>!/^[a-zA-Z0-9._:-]+$/.test(name))) throw Error("Claude 技能名称无效");
+    if (names.length === 1) return ("/"+names[0]+" "+task).trim();
+    return "请依次使用以下技能完成同一任务，每一步沿用上一步的结果。\n"+
+      names.map((name,i)=>(i+1)+". /"+name).join("\n")+(task?"\n\n"+task:"");
+  }
+  const mentions = orderedSkillIds.map((id) => `$${byId.get(id).invoke_name}`).join(" ");
   return task ? `${mentions}\n\n${task}` : mentions;
 }
 
-export async function getUpdateStatus(projectPath, skills) {
+export async function getUpdateStatus(projectPath, skills, client = "codex") {
   const project = await canonicalProject(projectPath);
-  const lockPath = path.join(project, ".skill-center", "skills.lock.json");
+  const lockPath = path.join(project, ".skill-center", clientConfig(client).lock);
   const lock = JSON.parse(await readFile(lockPath, "utf8").catch(() => '{"version":1,"skills":[]}'));
   const sourceById = new Map(skills.map((skill) => [skill.id, skill]));
   const statuses = [];

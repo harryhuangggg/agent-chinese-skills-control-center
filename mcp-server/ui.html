@@ -24,22 +24,161 @@
       .search{min-width:0;flex-basis:100%}
       .toast{max-width:calc(100vw - 28px)}
     }
+    .scan-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+    .scan-bar .button{padding:5px 9px;font-size:13px}
+    #scan-status{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+    #rescan{margin-left:auto}
+    @media(max-width:720px){.toolbar{position:static}.scan-bar{gap:6px}#scan-status{order:3;width:100%}}
+    :root{--bg:#f6f8f7;--panel:#fff;--ink:#17231f;--line:#dce4df;--muted:#596b63;--accent:#11644c;--soft:#e6f4eb;--gold:#ad6304;--shadow:0 8px 28px #112e2012}
+    @media(prefers-color-scheme:dark){:root{--bg:#111814;--panel:#19221d;--ink:#ecf4ee;--line:#34433b;--muted:#afc0b7;--accent:#88dbb8;--soft:#213e31;--gold:#f4be64}}
+    [hidden]{display:none!important}
+    button,input,textarea,select{font:inherit;min-width:0}
+    button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .app{max-width:1380px;padding:20px 3.2vw 48px}
+    .mast,.mast h1,nav,.section-title,.scene-head,.short-row,.section-title h2{display:flex;align-items:center;gap:10px}
+    .mast h1{font-size:20px;white-space:nowrap;margin:0;letter-spacing:-.04em}
+    .brand{width:34px;height:34px}
+    .project{min-width:0;flex:1;border:0;box-shadow:none;background:none;padding:0 10px}
+    .project span{font:12px/1.6 Consolas,monospace;color:var(--muted);white-space:nowrap;direction:rtl;text-align:left}
+    .button{font-weight:600;font-size:13px;border-radius:8px;padding:8px 12px}
+    .button.primary{color:var(--panel)}
+    nav{margin:14px 0 20px;border-bottom:1px solid var(--line);gap:clamp(10px,2.4vw,30px);overflow:auto}
+    nav button{white-space:nowrap;border:0;border-bottom:3px solid transparent;background:none;color:var(--muted);font-weight:600;padding:10px 1px;cursor:pointer}
+    nav button[aria-current=page]{color:var(--accent);border-color:currentColor}
+    nav button:hover,.edit:hover{color:var(--accent);text-decoration:underline;text-underline-offset:4px}
+    .columns{display:grid;grid-template-columns:minmax(0,1fr) 314px;gap:24px;align-items:start}
+    .catalog,.short-row>div,.scene,.section-title h2,.card-head>div{min-width:0}
+    .toolbar{padding:0;background:none;position:static;flex-wrap:nowrap}
+    .query{display:flex;gap:10px;align-items:center;flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:0 12px}
+    .query:focus-within{border-color:var(--accent)}
+    .query svg{width:18px;height:18px;stroke:var(--muted);fill:none;stroke-width:2;flex:none}
+    .query input{padding:10px 0;min-width:0;flex:1;border:none;outline:none}
+    .toolbar select{height:42px}
+    .scan-bar{margin:8px 0 21px;gap:12px;font-size:12px}
+    .section-title,.scene-head{justify-content:space-between}
+    .section-title{margin:22px 0 10px}
+    .section-title h2,.selection h2,.group h2{margin:0;font-size:16px;font-weight:680}
+    .section-title h2 small,.selection h2 span{font:13px Consolas,monospace;color:var(--muted)}
+    .scene-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,192px),1fr));gap:12px}
+    .scene,.short-list,.selection,.card,.finding{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+    .scene{display:flex;flex-direction:column;padding:14px;gap:9px}
+    .scene-head svg{width:48px;height:42px;stroke-width:1.65;stroke:currentColor;fill:none;stroke-linecap:round;stroke-linejoin:round}
+    .scene-head{color:var(--scene,var(--accent));background:color-mix(in srgb,currentColor 9%,var(--panel));padding:8px 11px;border-radius:7px;font:12px Consolas,monospace}
+    .scene:nth-child(3n+2) .scene-head{--scene:#997030}
+    .scene:nth-child(3n+3) .scene-head{--scene:#526dbc}
+    @media(prefers-color-scheme:dark){.scene:nth-child(3n+2) .scene-head{--scene:#e7bc77}.scene:nth-child(3n+3) .scene-head{--scene:#a6baf7}}
+    .scene h3{font-size:15px;margin:0}
+    .scene p,.hint,.scene summary,.short-row small{color:var(--muted);font-size:12px;margin:0}
+    .scene summary{cursor:pointer}
+    .scene .actions{margin-top:auto;align-items:center;justify-content:space-between}
+    .scene .button{flex:1}
+    .scene .members{line-height:1.8;font:12px/1.7 Consolas,monospace}
+    .short-row{padding:11px 14px;border-bottom:1px solid var(--line)}
+    .short-row:last-child{border:none}
+    .short-row>div{flex:1}
+    .short-row small,.short-row strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+    .star{border:none;background:none;cursor:pointer;color:var(--muted);display:grid;place-items:center;width:32px;height:32px;padding:4px;border-radius:6px;flex:none}
+    .star svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round}
+    .star[aria-pressed=true]{color:var(--gold)}
+    .star[aria-pressed=true] svg{fill:currentColor}
+    .star:hover,.mini:hover{background:var(--soft)}
+    .finding{padding:14px}
+    .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr));gap:12px}
+    .card{min-height:0;display:flex;flex-direction:column}
+    .card-head>div{flex:1}
+    .name{font-size:15px}
+    .card .status{position:static;background:none;padding:0;font-size:11px}
+    .card .summary{font-size:13px}
+    .card .location{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:8px}
+    .card .links{flex-wrap:wrap;align-items:center;margin-top:auto;padding-top:12px}
+    .card .links .edit{margin-left:auto}
+    .group-title{flex-wrap:wrap;overflow-wrap:anywhere}
+    .selection{margin:0;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;padding:17px;box-shadow:0 3px 12px #102e1d06}
+    .selection-head{display:flex;align-items:center}
+    .selection-head h2{flex:1}
+    .empty{padding:18px 10px;font-size:13px}
+    #selection{margin-top:12px}
+    .selected-row{font-size:13px;grid-template-columns:17px minmax(0,1fr) auto;gap:6px}
+    .selected-row .invoke{display:block;margin-top:3px}
+    .selected-row .kind{display:none}
+    .mini{font-size:14px;margin:0 1px;padding:4px 6px}
+    .preview{font-size:12px}
+    .task{margin:0;font-size:13px}
+    .install-area{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-top:1px solid var(--line);margin:14px 0 8px;padding-top:12px}
+    #policy{font-size:12px;padding:5px 6px}
+    #project-summary{font-size:12px;flex:1}
+    #install,#invoke{width:100%}
+    #invoke{padding:11px 8px}
+    #show-queue,#close-queue{display:none}
+    .toast.error{background:#902727;color:white}
+    @media(max-width:920px){
+      .columns{display:block}
+      .app{padding:15px 16px 90px}
+      #queue{display:none;position:fixed;inset:auto 0 0;z-index:8;border-radius:18px 18px 0 0;max-height:85dvh;box-shadow:0 -10px 35px #0002,0 0 0 100vmax #0004}
+      #queue.open,#show-queue,#close-queue{display:block}
+      #show-queue{position:fixed;bottom:14px;left:16px;right:16px;z-index:7;box-shadow:var(--shadow);padding:12px}
+      .toast{bottom:76px}
+      .picker-results{max-height:155px}
+    }
+    @media(max-width:620px){
+      .mast{flex-wrap:wrap;gap:6px}
+      .mast h1{font-size:17px;margin-right:auto}
+      .brand{width:28px;height:28px}
+      .project{order:4;flex-basis:100%;padding:0}
+      .button{font-size:12px;padding:8px}
+      .mast .button{padding:6px}
+      nav{margin:8px 0 14px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 6px}
+      nav button{font-size:13px;padding:7px 0}
+      .scan-bar{gap:5px;margin-bottom:12px}
+      .scene-list{grid-template-columns:1fr;gap:8px}
+      .scene{display:grid;grid-template-columns:54px minmax(0,1fr) auto;gap:5px 10px;align-items:center;padding:11px}
+      .scene-head{grid-row:1/4;display:grid;justify-items:center;gap:4px;padding:8px 3px;font-size:10px}
+      .scene-head svg{width:32px;height:30px}
+      .scene-head span{font-size:0}
+      .scene-head span::after{content:attr(data-total);font-size:11px}
+      .scene h3{grid-column:2;font-size:14px}
+      .scene p,.scene .error,.scene details{grid-column:2/-1}
+      .scene .actions{grid-column:3;grid-row:1;align-self:start;flex-wrap:wrap}
+      .scene .button{white-space:nowrap;padding:5px 7px}
+      .scene .actions .edit{padding:5px 0}
+      .scene .error{font-size:11px}
+      .short-row{padding:10px 8px;gap:6px}
+      .short-row small{white-space:normal;overflow-wrap:anywhere}
+    }
   </style>
 </head>
 <body>
   <main class="app">
-    <section class="hero">
-      <div><div class="kicker">Codex Skill Library</div><h1>中文技能中心</h1><p>来源仓库只说明下载地址；个性化分类可作为一个整体参与调用。</p></div>
-      <div class="project"><b>当前连接项目</b><span id="project">尚未连接</span></div>
-    </section>
-    <div class="toolbar">
-      <input id="search" class="search" placeholder="搜索中文名、$调用名、用途或场景…" />
-      <button id="source-mode" class="button primary">来源仓库</button>
-      <button id="collection-mode" class="button">个性化分类</button>
-      <button id="health-mode" class="button">技能体检</button>
-      <span id="count" class="count">0 个技能</span>
+    <header class="mast">
+      <h1><svg class="brand" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#17654e"/><path d="m7 13 11-6 11 6-11 6z" fill="#c4f8d4"/><path d="m7 18 11 6 11-6M7 23l11 6 11-6" stroke="white" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>中文技能中心</h1>
+      <div class="project"><span id="project">尚未连接</span></div>
       <button id="translate" class="button">补全/优化中文</button>
       <button id="refresh" class="button">刷新</button>
+    </header>
+    <nav aria-label="技能中心导航">
+      <button id="home-mode" data-mode="home">首页</button>
+      <button id="source-mode" data-mode="source">技能库</button>
+      <button id="favorites-mode" data-mode="favorites">我的收藏</button>
+      <button id="recent-mode" data-mode="recent">最近使用</button>
+      <button id="scenarios-mode" data-mode="scenarios">场景组合</button>
+      <button id="collection-mode" data-mode="collection">分类</button>
+      <button id="health-mode" data-mode="health">技能体检</button>
+    </nav>
+    <div class="columns">
+    <div class="catalog">
+    <div class="toolbar">
+      <div class="query"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
+      <input id="search" class="search" type="search" aria-label="搜索技能" placeholder="搜索技能、用途或 $调用名" /></div>
+      <select id="scope" class="button" aria-label="筛选技能">
+        <option value="all">全部技能</option><option value="installed">项目已安装</option>
+        <option value="available">项目未安装</option><option value="translation">待翻译或优化</option>
+        <option value="unknown">来源待确认</option>
+      </select>
+    </div>
+    <div class="scan-bar">
+      <span id="count" class="count">0 个技能</span>
+      <span id="scan-status" role="status"></span>
+      <button class="edit" id="rescan" title="忽略内容缓存，重新检查所有技能">完整重扫</button>
     </div>
     <section id="localization-progress" class="localization-progress" aria-live="polite">
       <div class="progress-head"><span id="localization-title">中文优化准备中</span><span id="localization-count">0 / 0</span></div>
@@ -47,27 +186,43 @@
       <div id="localization-detail" class="progress-detail">等待任务状态…</div>
     </section>
     <div id="groups"></div>
-    <section class="selection">
-      <div class="selection-head"><div><h2>已选大类、技能与调用顺序</h2><p>大类会在调用时按类内顺序展开，重复技能只保留第一次。</p></div><span id="project-summary" class="count"></span></div>
+    </div>
+    <aside id="queue" class="selection" aria-label="调用队列">
+      <div class="selection-head"><h2>调用队列 <span id="queue-count"></span></h2><button id="clear" class="edit">清空</button><button id="close-queue" class="mini" aria-label="收起队列">收起</button></div>
       <div class="picker">
-        <input id="picker" class="field" autocomplete="off" placeholder="搜索并添加个性化大类或单独 Skill…" />
+        <input id="picker" class="field" autocomplete="off" aria-label="向队列添加技能" placeholder="＋  添加技能或分类" />
         <div id="picker-results" class="picker-results" hidden></div>
       </div>
-      <div id="selection"><div class="empty">从这里搜索添加大类或 Skill，也可点击上方卡片。</div></div>
+      <div id="selection"></div>
       <div id="preview" class="preview"></div>
-      <textarea id="task" class="task" placeholder="描述希望这些技能共同完成的任务…"></textarea>
-      <div class="footer-actions">
-        <select id="policy" class="button" title="重名处理"><option value="cancel">冲突时取消</option><option value="keep">保留项目现有</option><option value="replace">替换项目现有</option></select>
+      <label for="task">任务说明</label>
+      <textarea id="task" class="task" rows="4" placeholder="描述希望这些技能共同完成的任务…"></textarea>
+      <button id="save-scene" class="edit">＋ 保存为场景组合</button>
+      <div class="install-area">
+        <span id="project-summary" class="count"></span>
+        <select id="policy" class="button" aria-label="重名处理"><option value="cancel">冲突时取消</option><option value="keep">保留项目现有</option><option value="replace">替换项目现有</option></select>
         <button id="install" class="button">添加到项目</button>
-        <button id="invoke" class="button primary">调用所选</button>
       </div>
-    </section>
+      <button id="invoke" class="button primary">调用所选</button>
+    </aside>
+    </div>
+    <button class="button primary" id="show-queue" aria-expanded="false" aria-controls="queue">查看调用队列</button>
   </main>
+  <dialog id="scene-editor">
+    <form id="scene-form">
+      <h2>保存场景组合</h2>
+      <label for="scene-name">组合名称</label><input class="field" id="scene-name" maxlength="60" required placeholder="例如：课程实验报告"/>
+      <label><input type="checkbox" id="save-task"/> 同时保存任务说明</label>
+      <p class="count">仅保存在当前项目。分类按当前的技能顺序展开，之后可在队列中调整。</p>
+      <p class="error" role="alert" id="scene-error"></p>
+      <div class="footer-actions"><button class="button" type="button" id="cancel-scene">取消</button><button class="button primary" id="commit-scene">保存组合</button></div>
+    </form>
+  </dialog>
   <dialog id="confirm-dialog"><form method="dialog"><h2>确认操作</h2><p id="confirm-text"></p><div class="footer-actions"><button class="button" value="no">取消</button><button class="button primary" value="yes">确认</button></div></form></dialog>
   <dialog id="editor"><form method="dialog"><h2>编辑中文技能信息</h2><input id="edit-id" type="hidden" /><label>中文名称</label><input id="edit-name" class="field" /><label>用途简介</label><textarea id="edit-summary" class="field" rows="3"></textarea><label>调用场景（每行一项）</label><textarea id="edit-cases" class="field" rows="4"></textarea><div class="footer-actions" style="margin-top:14px"><button class="button" value="cancel">取消</button><button id="save-edit" class="button primary" value="default">保存</button></div></form></dialog>
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="toast" role="status"></div>
   <script>
-    const state={project:"",skills:[],groups:[],collections:[],localizationRequest:null,localizationSendState:"idle",localizationJob:null,selectionItems:[],query:"",pickerQuery:"",mode:"source"};
+    const state={index:[],byId:new Map(),project:"",skills:[],groups:[],collections:[],localizationRequest:null,localizationSendState:"idle",localizationJob:null,selectionItems:[],query:"",pickerQuery:"",mode:"home"};
     const refreshedLocalizationJobs=new Set();
     const $=id=>document.getElementById(id);
     /* localization-sender:start */
@@ -160,6 +315,7 @@
     /* invocation-sync:end */
     const esc=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
     const unwrap=result=>result?.structuredContent??result?.structured_content??result??{};
+    const prefix=()=>state.client==="claude"?"/":"$";
     const itemKey=item=>`${item.kind}:${item.id}`;
     const skillName=skill=>skill?.zh_name||skill?.original_name||skill?.invoke_name||"失效 Skill";
     const collectionName=id=>state.collections.find(item=>item.id===id)?.name||"已删除分类";
@@ -168,12 +324,96 @@
     function renderLocalizationProgress(job){state.localizationJob=job||null;const panel=$("localization-progress");if(!job){panel.className="localization-progress";updateLocalizationButton();return}panel.className="localization-progress show";$("localization-count").textContent=`${job.completed||0} / ${job.total||0}`;$("localization-fill").style.width=`${Math.max(0,Math.min(100,job.percent||0))}%`;const labels={queued:"等待开始",running:"正在优化中文",completed:"中文优化完成",failed:"中文优化失败",cancelled:"任务已取消"};$("localization-title").textContent=labels[job.status]||"中文优化任务";$("localization-detail").textContent=job.status==="running"?(job.current_batch?`当前批次 ${job.current_batch.skill_ids?.length||0} 个技能；模型保存后自动继续下一批。`:"正在准备下一批…"):job.status==="completed"?`已完成全部 ${job.total||0} 个技能。`:job.error||"等待嵌入面板继续处理。";updateLocalizationButton()}
     function notice(message,error=false){const node=$("toast");node.textContent=message;node.className=`toast show${error?" error":""}`;setTimeout(()=>node.className="toast",3200)}
     async function call(name,args){if(!window.openai?.callTool)throw new Error("当前宿主不支持 MCP Apps 工具调用");const result=await window.openai.callTool(name,args);if(result?.isError)throw new Error(result.content?.[0]?.text||"操作失败");return unwrap(result)}
-    const localizationRunner=createLocalizationRunner({startJob:async()=>{const result=await call("start_localization_job",{project_path:state.project});return result.localization_job},fetchJob:async jobId=>{const result=await call("get_localization_job",{project_path:state.project,job_id:jobId});return result.localization_job},sendPrompt:async prompt=>{if(typeof window.openai?.sendFollowUpMessage!=="function")throw new Error("当前宿主不支持发送中文优化请求");await window.openai.sendFollowUpMessage({prompt,scrollToBottom:true})},onProgress:renderLocalizationProgress,onNotice:message=>notice(message),onError:error=>{console.warn("中文优化任务失败",error);notice(error?.message||"中文优化任务失败",true)}});
-    function persist(){window.openai?.setWidgetState?.({ordered_items:state.selectionItems,task:$("task").value})}
+    const localizationRunner=createLocalizationRunner({startJob:async()=>{const result=await call("start_localization_job",{project_path:state.project});return result.localization_job},fetchJob:async jobId=>{const result=await call("get_localization_job",{project_path:state.project,job_id:jobId});return result.localization_job},sendPrompt:async prompt=>{if(!window.skillPanel && typeof window.openai?.sendFollowUpMessage!=="function")throw new Error("当前宿主不支持发送中文优化请求");await window.openai.sendFollowUpMessage({prompt,scrollToBottom:true})},onProgress:renderLocalizationProgress,onNotice:message=>notice(message),onError:error=>{console.warn("中文优化任务失败",error);notice(error?.message||"中文优化任务失败",true)}});
+    function persist(){window.openai?.setWidgetState?.({project:state.project,ordered_items:state.selectionItems,task:$("task").value})}
     function applyInvocationDraft(draft){state.selectionItems=draft.ordered_items?.length?draft.ordered_items:(draft.ordered_skill_ids||[]).map(id=>({kind:"skill",id}));$("task").value=draft.task_text||""}
     const invocationSync=createInvocationSync({fetchLatest:async afterId=>await call("get_invocation_draft",{project_path:state.project,after_id:afterId}),applyDraft:async draft=>{hydrate(await call("list_skills",{project_path:state.project}));applyInvocationDraft(draft);persist();render()},acknowledgeDraft:async draft=>{await call("ack_invocation_draft",{project_path:state.project,draft_id:draft.id});notice("已同步桌面技能中心的调用草稿")},onError:error=>console.warn("调用草稿同步失败",error)});
-    function hydrate(payload){const data=unwrap(payload);if(data.project?.path){state.project=data.project.path;$("project").textContent=state.project}if(Array.isArray(data.skills)){state.skills=data.skills;state.health=data.health||[];state.redirects=data.redirects||{}}if(Array.isArray(data.groups))state.groups=data.groups;if(Array.isArray(data.collections))state.collections=data.collections;if(Object.prototype.hasOwnProperty.call(data,"localization_job")){localizationRunner.hydrate(data.localization_job);renderLocalizationProgress(data.localization_job)}if(data.pending_invocation)applyInvocationDraft(data.pending_invocation);render()}
-    function searchable(skill){return [skill.source_path,skill.source?.repo_url,skill.zh_name,skill.invoke_name,skill.original_description,skill.zh_summary,...(skill.use_cases||[])].filter(Boolean).join(" ").toLowerCase()}
+    /* catalog-search:start */
+    const normalize = value => String(value ?? "").normalize("NFKC").toLowerCase().trim();
+    const aliases = [
+      ["ppt", "pptx", "powerpoint", "slides", "演示文稿", "幻灯片"],
+      ["excel", "xlsx", "spreadsheet", "电子表格"],
+      ["word", "docx", "文档排版"],
+      ["前端", "frontend", "front-end"],
+      ["调试", "debug", "排错"],
+      ["测试", "testing", "test"],
+    ];
+    const alternatives = new Map(aliases.flatMap(group => group.map(word => [word, group])));
+    const termsOf = query => [...new Set(normalize(query).split(/\s+/).filter(Boolean))];
+    function searchIndex(skills, collections) {
+      const memberships = new Map();
+      for (const group of collections) for (const id of group.skill_ids ?? []) {
+        if (!memberships.has(id)) memberships.set(id, []);
+        memberships.get(id).push(group.name);
+      }
+      return skills.map(skill => {
+        const invoke = normalize(skill.invoke_name);
+        const title = normalize(skill.zh_name);
+        const text = normalize([skill.zh_summary, skill.original_description, ...(skill.use_cases || []),
+          ...(memberships.get(skill.id) || []), skill.source?.repo_url, skill.source?.repo_path,
+          skill.source_path].filter(Boolean).join(" "));
+        return { skill, invoke, title, text };
+      });
+    }
+
+    function scoreTerm(row, term) {
+      const { invoke, title, text } = row;
+      if (term.startsWith("$") || term.startsWith("/")) return invoke === term.slice(1) ? 120 : invoke.startsWith(term.slice(1)) ? 70 : 0;
+      if (title === term || invoke === term) return 100;
+      if (title.startsWith(term) || invoke.startsWith(term)) return 65;
+      if (title.includes(term) || invoke.includes(term)) return 45;
+      if (text.includes(term)) return 20;
+      return alternatives.get(term)?.some(word => title.includes(word) || invoke.includes(word) || text.includes(word)) ? 8 : 0;
+    }
+
+    function findMatches(index, query, filter = "all") {
+      const terms = termsOf(query);
+      const results = [];
+      for (const row of index) {
+        const s = row.skill;
+        if (s.folded || (filter === "installed" && !s.installed_in_project)
+            || (filter === "available" && s.installed_in_project)
+            || (filter === "unknown" && s.source?.repo_url)
+            || (filter === "translation" && ["generated","edited"].includes(s.translation_status))) continue;
+        const scores = terms.map(term => scoreTerm(row,term));
+        if (scores.includes(0)) continue;
+        results.push({ skill:s, score:scores.reduce((sum, n)=>sum+n,0) });
+      }
+      return results.sort((a,b)=>b.score-a.score).map(r=>r.skill);
+    }
+    /* catalog-search:end */
+
+    function renderScan(stats) {
+      if (!stats) return;
+      $("scan-status").textContent = `扫描 ${stats.duration_ms} ms · 复用 ${stats.reused} · 重算 ${stats.rehashed}` +
+        (stats.persisted === false ? " · 缓存未保存" : "");
+    }
+
+    function hydrate(payload) {
+      const data = unwrap(payload);
+      state.client=data.client || state.client || "codex";
+      if (data.project?.path) {
+        state.project = data.project.path;
+        $("project").textContent = (window.skillPanel ? window.skillPanel.label+" · " : "") + state.project.split(/[\\/]/).filter(Boolean).at(-1) || state.project;
+        $("project").title = state.project;
+      }
+      if (Array.isArray(data.skills)) {
+        state.skills = data.skills;
+        state.health = data.health || [];
+        state.redirects = data.redirects || {};
+      }
+      if (Array.isArray(data.groups)) state.groups = data.groups;
+      if (Array.isArray(data.collections)) state.collections = data.collections;
+      state.index = searchIndex(state.skills, state.collections);
+      state.byId = new Map(state.index.map(row => [row.skill.id,row]));
+      renderScan(data.scan_stats);
+      if (Object.hasOwn(data,"localization_job")) {
+        localizationRunner.hydrate(data.localization_job);
+        renderLocalizationProgress(data.localization_job);
+      }
+      if (data.pending_invocation) applyInvocationDraft(data.pending_invocation);
+      render();
+    }
     function expandSelection(){const collections=new Map(state.collections.map(item=>[item.id,item])),skills=new Map(state.skills.map(item=>[item.id,item])),seen=new Set(),ordered=[],missingCollections=[],missingSkills=[],emptyCollections=[];const add=id=>{if(!skills.has(id)){if(!missingSkills.includes(id))missingSkills.push(id);return}if(!seen.has(id)){seen.add(id);ordered.push(id)}};for(const item of state.selectionItems){if(item.kind==="skill"){add(item.id);continue}const collection=collections.get(item.id);if(!collection){missingCollections.push(item.id);continue}if(!collection.skill_ids?.length){emptyCollections.push(item.id);continue}collection.skill_ids.forEach(add)}return{ordered,missingCollections,missingSkills,emptyCollections}}
     function addItem(kind,id){const item={kind,id};if(state.selectionItems.some(value=>itemKey(value)===itemKey(item)))return;state.selectionItems.push(item);state.pickerQuery="";$("picker").value="";persist();render()}
     function removeItem(index){state.selectionItems.splice(index,1);persist();render()}
@@ -207,7 +447,7 @@
       if (kind === "translation" || kind === "legacy")
         buttons.push(`<button class="button" data-edit="${esc(s.id)}">编辑中文</button>`);
       if (!s.folded) buttons.push(`<button class="button" data-select="${esc(s.id)}">${state.selectionItems.some(i=>i.kind==="skill"&&i.id===s.id)?"取消选择":"选择此项"}</button>`);
-      return `<div class="review-row"><div><b>${esc(skillName(s))}</b> · $${esc(s.invoke_name)} ${s.folded?"· 已折叠":""}
+      return `<div class="review-row"><div><b>${esc(skillName(s))}</b> · ${prefix()}${esc(s.invoke_name)} ${s.folded?"· 已折叠":""}
         <div>${esc(s.zh_summary || s.original_description)}</div>
         <small>${esc(s.source_path)}<br>${esc(s.source.method || "未确认")} · ${esc(s.source.repo_url || "本地")} · ${esc(s.source.commit?.slice(0,10) || s.content_hash?.slice(0,10))} · ${s.total_bytes} B</small></div>
         <div class="actions">${buttons.join("")}</div></div>`;
@@ -217,7 +457,14 @@
       const reports = [...(state.health || [])];
       for (const s of state.skills) if (s.source.method === "人工确认")
         reports.push({ kind:"confirmed", title:"人工确认的来源", ids:[s.id] });
-      const results = reports.filter(h => !q || [h.title,h.detail,...h.ids.map(id=>searchable(byId.get(id)))].join(" ").toLowerCase().includes(q));
+      const terms = termsOf(q);
+      const results = reports.filter(h => {
+        const label = normalize([categories[h.kind],h.title,h.detail].join(" "));
+        return terms.every(term=>label.includes(term) || h.ids.some(id=>{
+          const row = state.byId?.get(id);
+          return row && scoreTerm(row,term);
+        }));
+      });
       const filters = Object.keys(categories).filter(k=>results.some(h=>h.kind===k));
       if (!filters.includes(state.filter)) state.filter = filters[0];
       const active = results.filter(h=>h.kind===state.filter);
@@ -240,24 +487,267 @@
     }
     function installTargets(expanded) {
       return expanded.ordered.map(id=>state.skills.find(s=>s.id===id))
-        .filter(s=>s && !s.project_copy && (!s.installed_in_project || $("policy").value==="replace"));
+        .filter(s=>s && !s.plugin_namespace && !s.project_copy && (!s.installed_in_project || $("policy").value==="replace"));
     }
-    function card(skill,expanded){const explicit=state.selectionItems.some(item=>item.kind==="skill"&&item.id===skill.id),included=expanded.ordered.includes(skill.id);return `<article class="card ${explicit?"selected":included?"included":""}" tabindex="0" role="checkbox" aria-checked="${explicit}" data-card="${esc(skill.id)}"><span class="status">${(skill.source_missing?"来源失效 · ":skill.installed_in_project?"已安装 · ":skill.name_occupied?"同名 · ":"")+localizationLabel(skill)}</span><div class="card-head"><input class="check" type="checkbox" ${explicit?"checked":""} data-toggle="${esc(skill.id)}" aria-label="选择 ${esc(skillName(skill))}"/><div><div class="name">${esc(skillName(skill))}</div><div class="invoke">$${esc(skill.invoke_name)}</div></div></div><p class="summary">${esc(skill.zh_summary||skill.original_description||"暂无简介")}</p><small class="location">${esc(skill.source_path)}</small><div class="cases">${(skill.use_cases||[]).map(item=>`<span class="tag">${esc(item)}</span>`).join("")}</div><div class="links">${skill.source?.source_page_url?`<a href="${esc(skill.source.source_page_url)}" target="_blank">原网页</a>`:""}${skill.source?.demo_url?`<a href="${esc(skill.source.demo_url)}" target="_blank">演示</a>`:""}<button class="edit" data-edit="${esc(skill.id)}">编辑中文</button></div></article>`}
-    function renderPicker(){const q=state.pickerQuery.trim().toLowerCase(),results=[];for(const collection of state.collections){if(!q||`${collection.name} ${collection.description||""}`.toLowerCase().includes(q))results.push({kind:"collection",id:collection.id,label:collection.name,detail:`${collection.skill_ids?.length||0} 个 Skill`})}for(const skill of state.skills){if(skill.folded)continue;if(!q||searchable(skill).includes(q))results.push({kind:"skill",id:skill.id,label:skillName(skill),detail:`$${skill.invoke_name}`})}const available=results.filter(item=>!state.selectionItems.some(selected=>itemKey(selected)===itemKey(item))).slice(0,12);$("picker-results").innerHTML=available.map(item=>`<button class="picker-option" data-kind="${item.kind}" data-id="${esc(item.id)}"><span class="kind">${item.kind==="collection"?"大类":"Skill"}</span><span><b>${esc(item.label)}</b><br><span class="invoke">${esc(item.detail)}</span></span></button>`).join("")||'<div class="empty">没有可添加的结果</div>';$("picker-results").hidden=!state.pickerQuery;$("picker-results").querySelectorAll("[data-kind]").forEach(node=>node.onclick=()=>addItem(node.dataset.kind,node.dataset.id))}
+    /* scenes:start */
+    const templates = [
+      ["课程演示","整理讲稿，制作幻灯片并检查版式。",["humanizer","presentations"],"请根据课程材料提炼讲解顺序，制作演示文稿并检查图表与文字排版。"],
+      ["数学建模","从数据检查到建模、可视化与报告。",["matlab-analyze-data","matlab-solve-optimization","matlab-build-chart","documents"],"先检查数据质量，说明模型假设和求解方法，再生成图表并整理建模报告。"],
+      ["网站开发","从页面设计到交互验证。",["frontend-design","webapp-testing"],"根据需求实现页面，在桌面和移动端测试主要交互并修复发现的问题。"],
+      ["C++ 实验","排查错误，整理可复现的实验报告。",["systematic-debugging","documents"],"检查代码、编译和运行结果，记录问题与修复过程，再整理课程实验报告。"],
+      ["软件开发","拆解需求并验证关键行为。",["writing-plans","test-driven-development","verification-before-completion"],"先整理可验证的需求，再以测试驱动实现，最后核对每项验收条件。"]
+    ];
+    function resolveTemplate(template, skills) {
+      const [name,summary,names,task_text] = template;
+      const missing = [], skill_ids = [];
+      for (const invoke of names) {
+        const matches = skills.filter(s=>!s.folded && (s.invoke_name===invoke || (s.plugin_namespace && s.invoke_name===s.plugin_namespace+":"+invoke)));
+        const installed = matches.filter(s=>s.installed_in_project);
+        const preferred = installed.length ? installed : matches;
+        if (!preferred.length || new Set(preferred.map(s=>s.content_hash)).size>1) {
+          missing.push(invoke + (preferred.length ? "（同名版本待选）" : "（缺失）"));
+        } else {
+          const match = preferred.find(s=>s.availability!=="catalog") || preferred[0];
+          skill_ids.push(match.id);
+        }
+      }
+      return {name,summary,names,task_text,missing,skill_ids};
+    }
+    /* scenes:end */
+    const panel = {favorites:[],recent:[],scenarios:[]};
+    let invoking=false;
+    let panelBusy = false, panelRevision=0;
+    async function workspace(action="read", args={}) {
+      if (!state.project) throw Error("请先连接项目");
+      const project = state.project, revision=++panelRevision;
+      const result = await call("skill_workspace",{project_path:project,action,...args});
+      if (project!==state.project || revision!==panelRevision) return;
+      Object.assign(panel,result);
+      render();
+    }
+    const favoriteButton = id => {
+      const on = panel.favorites.includes(id);
+      return `<button class="star" data-star="${esc(id)}" aria-pressed="${on}" aria-label="${on?"取消收藏":"收藏"} ${esc(skillName(state.byId?.get(id)?.skill))}"><svg viewBox="0 0 24 24"><path d="m12 2 3 6.5 7 1-5 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5-5 7-1Z"/></svg></button>`;
+    };
+    function heading(name,mode,count="") {
+      return `<div class="section-title"><h2>${name}<small>${count}</small></h2>${mode?`<button class="edit" data-go="${mode}">查看全部 →</button>`:""}</div>`;
+    }
+    function shortList(items,empty) {
+      if(!items.length) return `<div class="empty">${empty}</div>`;
+      return '<div class="short-list">'+items.map(({id,sent_at})=>{
+        const s = state.byId.get(id)?.skill;
+        const selected = state.selectionItems.some(i=>i.kind==="skill" && i.id===id);
+        const date = sent_at ? new Date(sent_at).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})+" · " : "";
+        if(!s || s.folded) return `<div class="short-row"><div>技能已移除或折叠<small>${esc(id)}</small></div>${panel.favorites.includes(id)?favoriteButton(id):""}</div>`;
+        return `<div class="short-row">${favoriteButton(id)}<div><strong>${esc(skillName(s))} <span class="invoke">${prefix()}${esc(s.invoke_name)}</span></strong><small>${esc(date+(s.zh_summary||s.original_description||""))}</small></div><button class="button" data-pick="${esc(id)}">${selected?"移出":"＋ 加入"}</button></div>`;
+      }).join("")+"</div>";
+    }
+    const art = [
+      '<rect x="5" y="6" width="38" height="25" rx="2"/><path d="M24 31v8m-9 0h18M11 24l8-9 8 5 10-9M2 6h44"/>',
+      '<path d="M5 4v33h40M10 31Q18 9 23 21T43 7M11 7v29m10-29v29M31 7v29M6 13h36M6 25h36" opacity=".4"/><path d="M8 31Q18 8 23 20T43 6"/><circle cx="22" cy="18" r="3"/>',
+      '<rect x="3" y="5" width="42" height="32" rx="3"/><path d="M4 13h40M9 9h1m4 0h1m4 0h1m-2 11-6 5 6 5m12-10 6 5-6 5m-4-12-4 14"/>',
+      '<path d="M10 4h20l9 9v25H10zM30 4v10h9M16 19h16m-16 6h16m-16 6h10"/>',
+      '<path d="M11 12v17m26-17c0 13-26 2-26 17"/><circle cx="11" cy="8" r="4"/><circle cx="11" cy="33" r="4"/><circle cx="37" cy="8" r="4"/>'
+    ];
+    function scenarioCards(list, saved=false) {
+      return `<div class="scene-list ${saved?"saved":""}">${list.map(scene=>{
+        const index=state.scenes.push(scene)-1;
+        const available = scene.skill_ids.filter(id=>state.byId.has(id));
+        const missing = scene.missing || scene.skill_ids.filter(id=>!state.byId.has(id));
+        const names = scene.names || available.map(id=>state.byId.get(id).skill.invoke_name);
+        const partial = missing.length>0;
+        return `<article class="scene">
+          <div class="scene-head"><svg viewBox="0 0 48 44" aria-hidden="true">${art[scene.art??3]}</svg><span data-total="${available.length}/${available.length+missing.length}">${available.length} / ${available.length+missing.length} 可用</span></div>
+          <h3>${esc(scene.name)}</h3>
+          <p>${esc(scene.summary || (scene.task_text?"含任务说明":"仅保存技能顺序"))}</p>
+          <details><summary>查看顺序与任务</summary><div class="members">${names.map(n=>prefix()+esc(n)).join(" → ")}</div><p>${esc(scene.task_text)}</p></details>
+          ${partial?`<small class="error">待补充 · ${esc(missing.join("、"))}</small>`:""}
+          <div class="actions"><button class="button" data-load="${index}" ${available.length?"":"disabled"}>${partial?"仅载入可用项":"载入队列"}</button>
+          ${saved?`<button class="edit" data-delete="${index}">删除</button>`:""}</div></article>`;
+      }).join("")}</div>`;
+    }
+    function renderPersonal(mode,q,filter,matches,filtered) {
+      state.scenes=[];
+      const ids = new Set(matches.map(s=>s.id));
+      const visible = row=>!filtered || ids.has(row.id);
+      const favorites = panel.favorites.map(id=>({id})).filter(visible);
+      const recent = panel.recent.filter(visible);
+      const home = mode==="home";
+      const limit = home?4:Infinity;
+      let html="";
+      if(home || mode==="scenarios"){
+        const fits = scene=>!q || termsOf(q).every(term=>normalize([scene.name,scene.summary,scene.task_text,...(scene.names||[])].join(" ")).includes(term) ||
+          scene.skill_ids.some(id=>state.byId.has(id)&&scoreTerm(state.byId.get(id),term)));
+        const custom = panel.scenarios.filter(fits);
+        const presets = templates.map((t,i)=>({...resolveTemplate(t,state.skills),art:i})).filter(fits);
+        if (home) {
+          const featured = [...custom,...presets].slice(0,3);
+          html+=heading("场景组合","scenarios")+scenarioCards(featured);
+        } else {
+          html+=heading("项目组合",null,custom.length)+(custom.length?scenarioCards(custom,true):'<div class="empty">选择技能并排好顺序，在调用队列中保存你的第一个组合。</div>');
+          html+=heading("预设场景",null,presets.length)+scenarioCards(presets);
+          $("count").textContent=custom.length+presets.length+" 个组合";
+        }
+      }
+      if(home || mode==="favorites"){
+        html+=heading("我的收藏",home?"favorites":null,favorites.length)+shortList(favorites.slice(0,limit),filtered?"没有匹配的收藏":"点击技能旁的星标，即可在各项目中快速找到它。");
+        if(!home)$("count").textContent=favorites.length+" 个收藏";
+      }
+      if(home || mode==="recent"){
+        html+=heading("最近使用",home?"recent":null,recent.length)+shortList(recent.slice(0,limit),filtered?"没有匹配的记录":"在此项目发送技能调用后，最近使用的技能会出现在这里。");
+        if(!home)$("count").textContent=recent.length+" 个最近使用";
+      }
+      if(home)html+=heading("浏览技能","source",matches.length)+shortList(matches.slice(0,5),"暂无可用技能");
+      $("groups").innerHTML=html;
+    }
+    function navigate(mode){
+      state.mode=mode;state.query="";$("search").value="";$("scope").value="all";
+      render();
+    }
+    function showQueue(open) {
+      open = open && matchMedia("(max-width:920px)").matches;
+      $("queue").classList.toggle("open",open);
+      $("show-queue").setAttribute("aria-expanded",String(open));
+      if(open && matchMedia("(max-width:920px)").matches) $("close-queue").focus();
+    }
+    $("groups").addEventListener("click",async event=>{
+      const button=event.target.closest("button");
+      if(!button)return;
+      const d=button.dataset;
+      if(d.go){navigate(d.go);return}
+      if(d.pick){toggleSkill(d.pick);return}
+      if(panelBusy)return;
+      panelBusy=true;
+      try{
+        if(d.star)await workspace(panel.favorites.includes(d.star)?"unfavorite":"favorite",{skill_id:d.star});
+        if(d.load!==undefined){
+          const scene=state.scenes[Number(d.load)];
+          const keys=scene.skill_ids.filter(id=>state.byId.has(id));
+          if(!keys.length)return;
+          if((state.selectionItems.length||$("task").value) && !await confirmAction("用「"+scene.name+"」替换当前队列和任务说明？")) return;
+          state.selectionItems=keys.map(id=>({kind:"skill",id}));
+          $("task").value=scene.task_text||"";
+          persist();render();showQueue(true);
+        }
+        if(d.delete!==undefined){
+          const scene=state.scenes[Number(d.delete)];
+          if(await confirmAction("删除项目组合「"+scene.name+"」？技能文件将保留。"))
+            await workspace("delete",{scenario_id:scene.id});
+        }
+      }catch(error){notice(error.message,true)}finally{panelBusy=false}
+    });
+    matchMedia("(max-width:920px)").addEventListener("change",()=>showQueue(false));
+    $("show-queue").onclick=()=>showQueue(true);
+    $("close-queue").onclick=()=>showQueue(false);
+    document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!document.querySelector("dialog[open]"))showQueue(false)});
+    $("clear").onclick=()=>{state.selectionItems=[];persist();render()};
+    $("clear").title="移除队列中的技能，保留任务说明";
+    $("save-scene").onclick=()=>{
+      $("scene-error").textContent="";$("scene-name").value="";$("save-task").checked=false;
+      $("scene-editor").showModal();
+    };
+    $("cancel-scene").onclick=()=>$("scene-editor").close();
+    $("scene-form").onsubmit=async e=>{
+      e.preventDefault();
+      const name=$("scene-name").value.trim();
+      const existing=panel.scenarios.find(s=>s.name.toLowerCase()===name.toLowerCase());
+      if(existing && !await confirmAction("更新同名组合「"+name+"」？将覆盖之前保存的技能顺序和任务说明。"))return;
+      $("commit-scene").disabled=true;
+      try{
+        await workspace("save",{name,scenario_id:existing?.id,skill_ids:expandSelection().ordered,task_text:$("save-task").checked?$("task").value:""});
+        $("scene-editor").close();notice("已保存到本项目的场景组合");
+      }catch(error){$("scene-error").textContent=error.message}finally{$("commit-scene").disabled=false}
+    };
+    function card(skill,expanded){const explicit=state.selectionItems.some(item=>item.kind==="skill"&&item.id===skill.id),included=expanded.ordered.includes(skill.id);return `<article class="card ${explicit?"selected":included?"included":""}" tabindex="0" role="checkbox" aria-checked="${explicit}" data-card="${esc(skill.id)}"><div class="card-head"><input class="check" type="checkbox" ${explicit?"checked":""} data-toggle="${esc(skill.id)}" aria-label="选择 ${esc(skillName(skill))}"/><div><div class="name">${esc(skillName(skill))}</div><div class="invoke">${prefix()}${esc(skill.invoke_name)}</div></div>${favoriteButton(skill.id)}</div><p class="summary">${esc(skill.zh_summary||skill.original_description||"暂无简介")}</p><small class="location" title="${esc(skill.source_path)}">${esc(skill.source_path)}</small><div class="cases">${(skill.use_cases||[]).map(item=>`<span class="tag">${esc(item)}</span>`).join("")}</div><div class="links"><span class="status">${(skill.source_missing?"来源失效 · ":skill.installed_in_project?"已安装 · ":skill.name_occupied?"同名 · ":"")+localizationLabel(skill)}</span>${skill.source?.source_page_url?`<a href="${esc(skill.source.source_page_url)}" target="_blank">原网页</a>`:""}${skill.source?.demo_url?`<a href="${esc(skill.source.demo_url)}" target="_blank">演示</a>`:""}<button class="edit" data-edit="${esc(skill.id)}">编辑中文</button></div></article>`}
+    function renderPicker(){
+      const q = normalize(state.pickerQuery);
+      if (!q) { $("picker-results").hidden=true; return; }
+      const terms = termsOf(q);
+      const results = [];
+      for (const group of state.collections) {
+        const text = normalize([group.name,group.description].join(" "));
+        if (terms.every(term=>text.includes(term)))
+          results.push({kind:"collection",id:group.id,label:group.name,detail:(group.skill_ids?.length||0)+" 个 Skill"});
+      }
+      for (const skill of findMatches(state.index || [],q))
+        results.push({kind:"skill",id:skill.id,label:skillName(skill),detail:prefix()+skill.invoke_name});
+      const available=results.filter(item=>!state.selectionItems.some(selected=>itemKey(selected)===itemKey(item))).slice(0,12);$("picker-results").innerHTML=available.map(item=>`<button class="picker-option" data-kind="${item.kind}" data-id="${esc(item.id)}"><span class="kind">${item.kind==="collection"?"大类":"Skill"}</span><span><b>${esc(item.label)}</b><br><span class="invoke">${esc(item.detail)}</span></span></button>`).join("")||'<div class="empty">没有可添加的结果</div>';$("picker-results").hidden=!state.pickerQuery;$("picker-results").querySelectorAll("[data-kind]").forEach(node=>node.onclick=()=>addItem(node.dataset.kind,node.dataset.id))}
     function render(){
       for(const item of state.selectionItems) if(item.kind==="skill") item.id=state.redirects?.[item.id]??item.id;
-      const expanded=expandSelection(),q=state.query.trim().toLowerCase(),visible=state.skills.filter(skill=>!skill.folded&&(!q||searchable(skill).includes(q)));$("source-mode").className=`button${state.mode==="source"?" primary":""}`;$("collection-mode").className=`button${state.mode==="collection"?" primary":""}`;$("count").textContent=`${visible.length} 个技能 · ${state.selectionItems.length} 个选择项`;const blocks=[];const activeGroups=state.mode==="collection"?state.collections:state.groups;for(const group of activeGroups){const items=(group.skill_ids||[]).map(id=>visible.find(skill=>skill.id===id)).filter(Boolean);if(!items.length&&(q||state.mode==="source"))continue;const action=state.mode==="collection"?`<button class="button" data-add-collection="${esc(group.id)}">选择整个大类</button>`:`<button class="button" data-add-group="${esc(group.id)}">选择本组技能</button>`;blocks.push(`<section class="group"><h2 class="group-title"><span>${esc(group.name)}</span>${group.source_url?`<a href="${esc(group.source_url)}" target="_blank">查看仓库 ↗</a>`:""}${action}</h2>${items.length?`<div class="grid">${items.map(skill=>card(skill,expanded)).join("")}</div>`:'<div class="empty">该分类为空，调用前需要先加入 Skill。</div>'}</section>`)}$("groups").innerHTML=blocks.join("")||'<div class="empty">没有匹配的技能</div>';
-      $("health-mode").className="button"+(state.mode==="health"?" primary":"");
-      if(state.mode==="health")renderHealth(q);
-      $("groups").querySelectorAll("[data-card]").forEach(node=>{node.onclick=event=>{if(event.target.closest("a,button,input"))return;toggleSkill(node.dataset.card)};node.onkeydown=event=>{if((event.key==="Enter"||event.key===" ")&&!event.target.closest("a,button,input")){event.preventDefault();toggleSkill(node.dataset.card)}}});$("groups").querySelectorAll("[data-toggle]").forEach(node=>node.onchange=()=>toggleSkill(node.dataset.toggle));$("groups").querySelectorAll("[data-edit]").forEach(node=>node.onclick=event=>{event.stopPropagation();openEditor(node.dataset.edit)});$("groups").querySelectorAll("[data-add-collection]").forEach(node=>node.onclick=()=>addItem("collection",node.dataset.addCollection));$("groups").querySelectorAll("[data-add-group]").forEach(node=>node.onclick=()=>addGroupSkills(state.groups.find(group=>group.id===node.dataset.addGroup)));
-      $("selection").innerHTML=state.selectionItems.length?state.selectionItems.map((item,index)=>{const skill=state.skills.find(value=>value.id===item.id),name=item.kind==="collection"?collectionName(item.id):skillName(skill),detail=item.kind==="collection"?`${state.collections.find(value=>value.id===item.id)?.skill_ids?.length||0} 个 Skill`:`$${skill?.invoke_name||item.id}`;return `<div class="selected-row"><span class="order">${index+1}</span><div><span class="kind">${item.kind==="collection"?"大类":"Skill"}</span> <b>${esc(name)}</b> <span class="invoke">${esc(detail)}</span></div><div><button class="mini" data-up="${index}" aria-label="上移">↑</button><button class="mini" data-down="${index}" aria-label="下移">↓</button><button class="mini" data-remove="${index}" aria-label="移除">×</button></div></div>`}).join(""):'<div class="empty">从这里搜索添加大类或 Skill，也可点击上方卡片。</div>';$("selection").querySelectorAll("[data-up]").forEach(node=>node.onclick=()=>moveItem(Number(node.dataset.up),-1));$("selection").querySelectorAll("[data-down]").forEach(node=>node.onclick=()=>moveItem(Number(node.dataset.down),1));$("selection").querySelectorAll("[data-remove]").forEach(node=>node.onclick=()=>removeItem(Number(node.dataset.remove)));
-      const errors=[];if(expanded.missingCollections.length)errors.push(`已删除分类：${expanded.missingCollections.join("、")}`);if(expanded.emptyCollections.length)errors.push(`空分类：${expanded.emptyCollections.map(collectionName).join("、")}`);if(expanded.missingSkills.length)errors.push(`失效 Skill：${expanded.missingSkills.join("、")}`);const unavailable=expanded.ordered.map(id=>state.skills.find(skill=>skill.id===id)).filter(skill=>skill&&!new Set(["global","plugin","project"]).has(skill.availability));if(unavailable.length)errors.push(`调用前需添加到项目：${unavailable.map(skillName).join("、")}`);$("preview").innerHTML=`<b>最终展开结果 · ${expanded.ordered.length} 个 Skill</b>${expanded.ordered.length?`<div class="preview-list">${expanded.ordered.map(id=>{const skill=state.skills.find(item=>item.id===id);return `<span class="tag">$${esc(skill?.invoke_name||id)}</span>`}).join("")}</div>`:'<span class="count">尚未选择</span>'}${errors.length?`<p class="error">${errors.map(esc).join("<br>")}</p>`:""}`;const missingProject=installTargets(expanded);$("project-summary").textContent=state.project?`目标：${state.project.split(/[\\/]/).filter(Boolean).at(-1)}`:"尚未连接项目";$("install").textContent=missingProject.length?`${$("policy").value==="replace"?"添加或替换":"添加"} ${missingProject.length} 个技能到项目`:"项目技能已齐全";$("install").disabled=!state.project||!missingProject.length||Boolean(expanded.missingCollections.length||expanded.emptyCollections.length||expanded.missingSkills.length);$("invoke").disabled=!state.project||!expanded.ordered.length||Boolean(errors.length);updateLocalizationButton();renderPicker()}
+      const expanded = expandSelection();
+      const q = normalize(state.query);
+      const filter = $("scope").value;
+      const filtered = Boolean(q || filter !== "all");
+      const mode = state.mode==="home" && filtered ? "source" : state.mode;
+      $("scope").hidden = ["health","scenarios"].includes(mode);
+      document.querySelectorAll("nav [data-mode]").forEach(b=>{
+        if(b.dataset.mode===mode)b.setAttribute("aria-current","page");
+        else b.removeAttribute("aria-current");
+      });
+      $("count").textContent=state.skills.filter(s=>!s.folded).length+" 个技能";
+      const matches = findMatches(state.index || [],q,filter);
+      if (mode === "health") {
+        renderHealth(q);
+      } else if(["home","favorites","recent","scenarios"].includes(mode)){
+        renderPersonal(mode,q,filter,matches,filtered);
+      } else {
+        const rank = new Map(matches.map((s,i)=>[s.id,i]));
+        const displayed = new Set();
+        const blocks = [];
+        const groups = mode === "collection" ? state.collections : state.groups;
+        for (const group of groups) {
+          const ids = (group.skill_ids || []).filter(id=>rank.has(id));
+          if (!ids.length && (filtered || mode==="source")) continue;
+          if (q && mode==="source") ids.sort((a,b)=>rank.get(a)-rank.get(b));
+          for (const id of ids) displayed.add(id);
+          const action = mode==="collection" && !filtered
+            ? `<button class="button" data-add-collection="${esc(group.id)}">选择整个大类</button>`
+            : `<button class="button" data-add-group="${blocks.length}">${filtered?"选择匹配项":"选择本组技能"} · ${ids.length}</button>`;
+          const link = group.source_url ? `<a href="${esc(group.source_url)}" target="_blank" rel="noopener">查看仓库 ↗</a>` : "";
+          const cards = ids.map(id=>card(state.byId.get(id).skill,expanded)).join("");
+          const html = `<section class="group"><h2 class="group-title"><span>${esc(group.name)}</span>${link}${action}</h2>
+            ${cards?`<div class="grid">${cards}</div>`:'<div class="empty">本分类暂无可显示的技能</div>'}</section>`;
+          blocks.push({ids,html,first:rank.get(ids[0])});
+        }
+        $("count").textContent = displayed.size+" 个技能 · "+state.selectionItems.length+" 个选择项";
+        const sorted = q && mode==="source" ? [...blocks].sort((a,b)=>a.first-b.first) : blocks;
+        $("groups").innerHTML = sorted.map(block=>block.html).join("") || '<div class="empty">没有匹配的技能</div>';
+        $("groups").querySelectorAll("[data-add-group]").forEach(node=>{
+          node.onclick = ()=>addGroupSkills({skill_ids:blocks[Number(node.dataset.addGroup)].ids});
+        });
+      }
+      $("groups").querySelectorAll("[data-card]").forEach(node=>{node.onclick=event=>{if(event.target.closest("a,button,input"))return;toggleSkill(node.dataset.card)};node.onkeydown=event=>{if((event.key==="Enter"||event.key===" ")&&!event.target.closest("a,button,input")){event.preventDefault();toggleSkill(node.dataset.card)}}});$("groups").querySelectorAll("[data-toggle]").forEach(node=>node.onchange=()=>toggleSkill(node.dataset.toggle));$("groups").querySelectorAll("[data-edit]").forEach(node=>node.onclick=event=>{event.stopPropagation();openEditor(node.dataset.edit)});$("groups").querySelectorAll("[data-add-collection]").forEach(node=>node.onclick=()=>addItem("collection",node.dataset.addCollection));
+      $("selection").innerHTML=state.selectionItems.length?state.selectionItems.map((item,index)=>{const skill=state.skills.find(value=>value.id===item.id),name=item.kind==="collection"?collectionName(item.id):skillName(skill),detail=item.kind==="collection"?`${state.collections.find(value=>value.id===item.id)?.skill_ids?.length||0} 个 Skill`:`${prefix()}${skill?.invoke_name||item.id}`;return `<div class="selected-row"><span class="order">${index+1}</span><div><span class="kind">${item.kind==="collection"?"大类":"Skill"}</span> <b>${esc(name)}</b> <span class="invoke">${esc(detail)}</span></div><div><button class="mini" data-up="${index}" aria-label="上移">↑</button><button class="mini" data-down="${index}" aria-label="下移">↓</button><button class="mini" data-remove="${index}" aria-label="移除">×</button></div></div>`}).join(""):'<div class="empty">选择技能或载入场景后，在这里调整顺序。</div>';$("selection").querySelectorAll("[data-up]").forEach(node=>node.onclick=()=>moveItem(Number(node.dataset.up),-1));$("selection").querySelectorAll("[data-down]").forEach(node=>node.onclick=()=>moveItem(Number(node.dataset.down),1));$("selection").querySelectorAll("[data-remove]").forEach(node=>node.onclick=()=>removeItem(Number(node.dataset.remove)));
+      const errors=[];if(expanded.missingCollections.length)errors.push(`已删除分类：${expanded.missingCollections.join("、")}`);if(expanded.emptyCollections.length)errors.push(`空分类：${expanded.emptyCollections.map(collectionName).join("、")}`);if(expanded.missingSkills.length)errors.push(`失效 Skill：${expanded.missingSkills.join("、")}`);const unavailable=expanded.ordered.map(id=>state.skills.find(skill=>skill.id===id)).filter(skill=>skill&&!new Set(["global","plugin","project"]).has(skill.availability));if(unavailable.length)errors.push(`调用前需添加到项目：${unavailable.map(skillName).join("、")}`);$("preview").innerHTML=`<b>最终展开结果 · ${expanded.ordered.length} 个 Skill</b>${expanded.ordered.length?`<div class="preview-list">${expanded.ordered.map(id=>{const skill=state.skills.find(item=>item.id===id);return `<span class="tag">${prefix()}${esc(skill?.invoke_name||id)}</span>`}).join("")}</div>`:'<span class="count">尚未选择</span>'}${errors.length?`<p class="error">${errors.map(esc).join("<br>")}</p>`:""}`;const missingProject=installTargets(expanded);$("project-summary").textContent=state.project?`目标：${state.project.split(/[\\/]/).filter(Boolean).at(-1)}`:"尚未连接项目";$("install").textContent=missingProject.length?`${$("policy").value==="replace"?"添加或替换":"添加"} ${missingProject.length} 个技能到项目`:"项目技能已齐全";$("install").disabled=!state.project||!missingProject.length||Boolean(expanded.missingCollections.length||expanded.emptyCollections.length||expanded.missingSkills.length);$("invoke").disabled=invoking||!state.project||!expanded.ordered.length||Boolean(errors.length);updateLocalizationButton();renderPicker();
+      $("clear").disabled=!state.selectionItems.length;
+      $("queue-count").textContent=expanded.ordered.length;
+      $("show-queue").textContent="查看调用队列 · "+expanded.ordered.length;
+      $("save-scene").disabled=!expanded.ordered.length || Boolean(expanded.missingSkills.length||expanded.missingCollections.length||expanded.emptyCollections.length);
+      $("preview").hidden=!state.selectionItems.length;
+      if(!state.selectionItems.length)$("install").textContent="添加到项目";
+    }
     $("search").oninput=event=>{state.query=event.target.value;render()};$("picker").oninput=event=>{state.pickerQuery=event.target.value;renderPicker()};$("picker").onfocus=()=>{if(state.pickerQuery)renderPicker()};document.addEventListener("click",event=>{if(!event.target.closest(".picker"))$("picker-results").hidden=true});
-    $("source-mode").onclick=()=>{state.mode="source";render()};$("collection-mode").onclick=()=>{state.mode="collection";render()};
-    $("refresh").onclick=async()=>{try{hydrate(await call("list_skills",{project_path:state.project}));const result=await invocationSync.check();notice(result.updated?"技能目录与调用草稿已刷新":"技能目录已刷新")}catch(error){notice(error.message,true)}};
+    document.querySelectorAll("nav [data-mode]").forEach(b=>b.onclick=()=>navigate(b.dataset.mode));
+    $("scope").onchange=render;
+    async function refresh(force) {
+      const buttons = [$("refresh"),$("rescan")];
+      buttons.forEach(b=>b.disabled=true);
+      const previous = $("scan-status").textContent;
+      $("scan-status").textContent = force ? "正在完整重扫…" : "正在检查变化…";
+      try {
+        hydrate(await call("list_skills",{project_path:state.project,force_refresh:force}));
+        await workspace();
+        const result = await invocationSync.check();
+        notice(result.updated?"技能目录与调用草稿已刷新":"技能目录已刷新");
+      } catch (error) {
+        $("scan-status").textContent=previous;
+        notice(error.message,true);
+      } finally { buttons.forEach(b=>b.disabled=false); }
+    }
+    $("refresh").onclick=()=>refresh(false);
+    $("rescan").onclick=()=>refresh(true);
     $("translate").onclick=async()=>{if(!state.project)return notice("请先连接当前项目",true);try{if(state.localizationJob?.status==="running"){await localizationRunner.retryCurrent();notice("已重新发送当前中文优化批次");return}const job=await localizationRunner.start();if(job?.status==="completed"){notice("所有技能已有可用中文信息");return}await localizationRunner.tick();notice(`中文优化已开始，共 ${job.total} 个技能`) }catch(error){notice(error?.message||"中文优化任务启动失败",true)}};
     $("policy").onchange=render;
-    $("health-mode").onclick=()=>{state.mode="health";render()};
     $("install").onclick=async()=>{
       const targets=installTargets(expandSelection()), policy=$("policy").value;
       const summary=targets.map(s=>((s.installed_in_project||s.name_occupied)?"同名 · ":"新增 · ")+s.invoke_name+" ← "+s.source_path);
@@ -271,9 +761,46 @@
         notice("已安装 "+result.installed.length+" 个，保留 "+result.kept.length+" 个");
       } catch(error){notice(error.message,true)} finally {render()}
     };
-    $("invoke").onclick=async()=>{try{const draft=await call("prepare_invocation",{project_path:state.project,ordered_items:state.selectionItems,task_text:$("task").value});if(draft.missing_collection_ids?.length||draft.empty_collection_ids?.length||draft.missing_skill_ids?.length)throw new Error("存在不可用的大类或技能，请先处理");if(!draft.message)throw new Error("调用内容为空");if(!window.openai?.sendFollowUpMessage)throw Error("宿主未提供发送功能，草稿已保留");await window.openai.sendFollowUpMessage({prompt:draft.message,scrollToBottom:true});await call("mark_invocation_sent",{project_path:state.project,draft_id:draft.id});notice("多技能调用已发送")}catch(error){notice(error.message,true)}};
+    $("invoke").onclick=async()=>{
+      if(invoking)return;
+      invoking=true;
+      $("invoke").disabled=true;
+      let sent=false, acknowledged=false;
+      try {
+        if(!window.skillPanel && typeof window.openai?.sendFollowUpMessage!=="function") throw Error("当前宿主不支持发送消息");
+        const draft=await call("prepare_invocation",{
+          project_path:state.project, ordered_items:state.selectionItems, task_text:$("task").value
+        });
+        if(!draft.message || draft.missing_collection_ids?.length || draft.empty_collection_ids?.length || draft.missing_skill_ids?.length)
+          throw Error("队列中存在不可用的分类或技能，请先处理");
+        invocationSync.remember(draft);
+        if (window.skillPanel) {
+          window.skillPanel.present(draft.message, draft.id, async()=>{
+            await call("mark_invocation_sent",{project_path:state.project,draft_id:draft.id});
+            await workspace();
+          });
+          return;
+        }
+        await window.openai.sendFollowUpMessage({prompt:draft.message,scrollToBottom:true});
+        sent=true;
+        await call("mark_invocation_sent",{project_path:state.project,draft_id:draft.id});
+        acknowledged=true;
+        await workspace();
+        notice("多技能调用已发送");
+      } catch(error) {
+        notice(sent ? (acknowledged?"消息已发送，最近使用暂未刷新":"消息已发送，但回执未保存，请勿重复发送") : error.message,true);
+      } finally {
+        invoking=false;
+        render();
+      }
+    };
     $("save-edit").onclick=async event=>{event.preventDefault();const id=$("edit-id").value;try{await call("save_localization_edits",{items:[{skill_id:id,zh_name:$("edit-name").value.trim(),zh_summary:$("edit-summary").value.trim(),use_cases:$("edit-cases").value.split("\n").map(value=>value.trim()).filter(Boolean),source_hash:state.skills.find(skill=>skill.id===id)?.content_hash||null}]});$("editor").close();hydrate(await call("list_skills",{project_path:state.project}));notice("中文信息已保存")}catch(error){notice(error.message,true)}};
-    $("task").oninput=persist;const initial=window.openai?.toolOutput,initialData=initial?unwrap(initial):null;if(initial)hydrate(initial);const restored=selectInitialInvocationState(initialData?.pending_invocation,window.openai?.widgetState);if(restored){state.selectionItems=restored.ordered_items;$("task").value=restored.task}render();if(state.project&&window.openai?.callTool){void(async()=>{try{await invocationSync.check();const result=await call("get_localization_job",{project_path:state.project});if(result.localization_job){localizationRunner.hydrate(result.localization_job);renderLocalizationProgress(result.localization_job);await localizationRunner.tick()}}catch(error){console.warn("恢复技能中心共享任务失败",error)}})();setInterval(()=>{if(document.visibilityState!=="hidden")void(async()=>{await invocationSync.check();const latest=await call("get_localization_job",{project_path:state.project});if(latest.localization_job?.id!==localizationRunner.job?.id){localizationRunner.hydrate(latest.localization_job);renderLocalizationProgress(latest.localization_job)}const result=await localizationRunner.tick();if(result.completed&&!refreshedLocalizationJobs.has(result.job.id)){refreshedLocalizationJobs.add(result.job.id);hydrate(await call("list_skills",{project_path:state.project}))}})()},2000)}
+    if (window.skillPanel) {
+      $("invoke").textContent="生成调用草稿";
+      $("search").placeholder="搜索技能、用途或命令";
+      document.title=window.skillPanel.label+" · 中文技能中心";
+    }
+    $("task").oninput=persist;const initial=window.openai?.toolOutput,initialData=initial?unwrap(initial):null;if(initial)hydrate(initial);const widget=window.openai?.widgetState;const restored=selectInitialInvocationState(initialData?.pending_invocation,widget?.project && widget.project!==state.project ? null : widget);if(restored){state.selectionItems=restored.ordered_items;$("task").value=restored.task}render();if(state.project&&window.openai?.callTool){void workspace().catch(error=>notice(error.message,true));void(async()=>{try{await invocationSync.check();const result=await call("get_localization_job",{project_path:state.project});if(result.localization_job){localizationRunner.hydrate(result.localization_job);renderLocalizationProgress(result.localization_job);await localizationRunner.tick()}}catch(error){console.warn("恢复技能中心共享任务失败",error)}})();setInterval(()=>{if(document.visibilityState!=="hidden")void(async()=>{await invocationSync.check();const latest=await call("get_localization_job",{project_path:state.project});if(latest.localization_job?.id!==localizationRunner.job?.id){localizationRunner.hydrate(latest.localization_job);renderLocalizationProgress(latest.localization_job)}const result=await localizationRunner.tick();if(result.completed&&!refreshedLocalizationJobs.has(result.job.id)){refreshedLocalizationJobs.add(result.job.id);hydrate(await call("list_skills",{project_path:state.project}))}})()},2000)}
   </script>
 </body>
 </html>

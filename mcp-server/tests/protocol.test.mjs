@@ -50,12 +50,14 @@ test("tools/list separates model generation save from app-only manual editing", 
       "save_localization_edits",
       "install_skills",
       "prepare_invocation",
+      "skill_workspace",
       "review_skill",
       "get_update_status",
     ],
   );
   assert.equal(result.tools[0]._meta.ui.resourceUri, MCP_UI_URI);
   assert.equal(result.tools[0]._meta["openai/outputTemplate"], MCP_UI_URI);
+  assert.deepEqual(result.tools.find(t=>t.name==="skill_workspace")._meta.ui.visibility, ["app"]);
   const modelSave = result.tools.find((tool) => tool.name === "save_localizations");
   const manualSave = result.tools.find((tool) => tool.name === "save_localization_edits");
   const invocationDraft = result.tools.find((tool) => tool.name === "get_invocation_draft");

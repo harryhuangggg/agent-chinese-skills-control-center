@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -156,7 +156,7 @@ test("installed MCP config contains verified absolute executable and server path
   assert.deepEqual(server.args, [path.resolve(result.pluginTarget, "mcp-server", "server.mjs")]);
 });
 
-test("installed MCP config completes initialize and exposes all fourteen tools", async () => {
+test("installed MCP config completes initialize and exposes all fifteen tools", async () => {
   const { installSkillCenter } = await loadInstaller();
   const root = await mkdtemp(path.join(os.tmpdir(), "skill-center-installed-smoke-"));
   const projectRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -200,7 +200,7 @@ test("installed MCP config completes initialize and exposes all fourteen tools",
   });
   child.kill();
   assert.ok(replies.find((reply) => reply.id === 1)?.result);
-  assert.equal(replies.find((reply) => reply.id === 2)?.result?.tools?.length, 14);
+  assert.equal(replies.find((reply) => reply.id === 2)?.result?.tools?.length, 15);
 });
 
 test("macOS shell entrypoints use Node and open without PowerShell", async () => {
@@ -264,3 +264,28 @@ test("skill-center test command includes installer tests", async () => {
   );
   assert.match(packageJson.scripts["test:skill-center"], /scripts\/tests\/\*\.test\.mjs/);
 });
+
+for (const fault of ["none","promote","marketplace"]) {
+  test("busy working directory upgrade: " + fault, async () => {
+    const { installSkillCenter } = await loadInstaller();
+    const { projectRoot, home } = await createFixture();
+    const options = { projectRoot, home, nodePath: process.execPath, skipRegister: true };
+    const { pluginTarget, marketplacePath } = await installSkillCenter(options);
+    await writeFile(path.join(pluginTarget, "keep.txt"), "original");
+    await writeFile(path.join(projectRoot, "mcp-server", "server.mjs"), "export const version = 4;");
+    if (fault === "marketplace") await writeFile(marketplacePath, "{");
+    const move = async (from, to) => {
+      if (from === pluginTarget) throw Object.assign(Error("busy"), {code:"EBUSY"});
+      if (fault === "promote" && from.includes(".staging-") && path.basename(from) === "skills")
+        throw Error("cannot promote");
+      return rename(from, to);
+    };
+    const upgrade = installSkillCenter({ ...options, move });
+    if (fault === "none") await upgrade;
+    else await assert.rejects(upgrade);
+    const server = await readFile(path.join(pluginTarget,"mcp-server","server.mjs"), "utf8");
+    assert.equal(server, fault === "none" ? "export const version = 4;" : "export {};\n");
+    assert.equal(await readFile(path.join(pluginTarget,"keep.txt"), "utf8"), "original");
+    assert.deepEqual(await readdir(path.dirname(pluginTarget)), [path.basename(pluginTarget)]);
+  });
+}

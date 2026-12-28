@@ -1,27 +1,9 @@
 #!/usr/bin/env node
 import { createInterface } from "node:readline";
-import path from "node:path";
+import { createClientRuntime } from "./start.mjs";
 
-import { SkillCenterStore } from "./core.mjs";
-import { createSkillCenterRuntime } from "./runtime.mjs";
-
-function defaultRoots() {
-  const home = process.env.USERPROFILE || process.env.HOME;
-  const roots = [];
-  if (home) {
-    roots.push({ path: path.join(home, ".codex", "skills"), scope: "global" });
-    roots.push({ path: path.join(home, ".agents", "skills"), scope: "global" });
-    roots.push({ path: path.join(home, ".codex", "plugins", "cache"), scope: "plugin" });
-  }
-  const extra = process.env.CODEX_SKILL_CENTER_ROOTS;
-  if (extra) {
-    for (const root of extra.split(path.delimiter).filter(Boolean)) roots.push({ path: root, scope: "global" });
-  }
-  return roots;
-}
-
-const store = new SkillCenterStore();
-const runtime = createSkillCenterRuntime({ store, roots: defaultRoots() });
+const client = process.argv.find(arg => arg.startsWith("--client="))?.slice(9) || "codex";
+const { store, runtime } = createClientRuntime(client);
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 
 function send(payload) {

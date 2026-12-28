@@ -991,6 +991,9 @@ test("installSkills replace removes a stale lock entry with the same invoke name
       ],
     }, null, 2)}\n`,
   );
+  const testStore = new SkillCenterStore(":memory:");
+  const [source] = (await scanSkills({ roots: [sourcePath], store: testStore })).skills;
+  testStore.close();
   const skill = {
     id: "new",
     invoke_name: "tauri",
@@ -1002,7 +1005,7 @@ test("installSkills replace removes a stale lock entry with the same invoke name
       repo_path: "packages/new-tauri",
       commit: "new-commit",
     },
-    content_hash: "new-source-hash",
+    content_hash: source.content_hash,
     translation_status: "missing",
   };
 

@@ -1,7 +1,7 @@
 {
   "name": "codex-chinese-skill-center",
-  "version": "0.3.0",
-  "description": "中文技能目录、技能体检、重复副本折叠、可视化翻译任务、来源分组、项目安装和可靠的多技能调用面板。",
+  "version": "0.6.0",
+  "description": "从首页收藏技能、查看最近使用、保存项目场景组合，支持中文搜索、技能体检、项目安装和多技能调用。",
   "author": { "name": "Codex Chinese Skill Center contributors" },
   "homepage": "https://github.com/harryhuangggg/agent-chinese-skills-control-center",
   "repository": "https://github.com/harryhuangggg/agent-chinese-skills-control-center",
@@ -11,8 +11,8 @@
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Codex 中文技能中心",
-    "shortDescription": "用中文浏览、安装和组合调用 Codex 技能",
-    "longDescription": "扫描现有 Codex 技能，以中文名称、用途、调用场景和来源仓库展示；支持技能组、多选排序、项目级安装以及向当前任务发送多个 $skill。",
+    "shortDescription": "收藏常用技能，按场景组合调用",
+    "longDescription": "扫描现有 Codex 技能，以中文名称、用途、调用场景和来源仓库展示；支持跨项目收藏、最近使用、场景组合、多选排序、项目级安装和多技能调用。",
     "developerName": "Codex Chinese Skill Center contributors",
     "category": "Developer Tools",
     "capabilities": ["Read", "Write"],

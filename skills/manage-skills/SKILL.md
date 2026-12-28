@@ -1,6 +1,6 @@
 ---
 name: manage-skills
-description: Use when the user wants 技能体检、重复技能整理、来源确认、中文翻译或优化、翻译进度、个性化分类、多技能调用, or to install, update, sync, find, and remove skills.
+description: Use when the user wants 收藏技能、最近使用、场景组合、技能体检、重复技能整理、来源确认、中文翻译或优化、翻译进度、个性化分类、多技能调用, or to install, update, sync, find, and remove skills.
 ---
 
 # 管理中文技能中心
@@ -21,6 +21,10 @@ description: Use when the user wants 技能体检、重复技能整理、来源�
 6. 技能体检用 `list_skills` 查看 `health`，经用户确认后用 `review_skill` 折叠或恢复重复项、确认或撤销候选来源。折叠不删除原文件。
 
 调用草稿只有在面板写入接收回执后才算“已同步”；消息发送成功后才算“已调用”。
+
+面板搜索支持空格组合关键词、分类名和 $调用名前缀。普通刷新会复用未变化的内容哈希。如需重新核对所有文件，调用 `list_skills` 时传入 `force_refresh: true`，查看 `scan_stats`。
+
+用户需要收藏、最近使用或场景组合时，打开中文技能中心面板。收藏跨项目共用，场景和最近使用按项目区分。载入组合只填写队列，不代表已安装或发送。用户在面板中决定是否保存任务说明。
 
 ## 命令行技能库
 

@@ -45,8 +45,8 @@ test("STDIO server completes initialize and tools/list JSON-RPC round trips", as
   await once(server, "exit");
 
   assert.equal(lines[0].result.serverInfo.name, "codex-chinese-skill-center");
-  assert.equal(lines[0].result.serverInfo.version, "0.3.0");
-  assert.equal(lines[1].result.tools.length, 14);
+  assert.equal(lines[0].result.serverInfo.version, "0.6.0");
+  assert.equal(lines[1].result.tools.length, 15);
 });
 
 test("plugin skill routes Chinese optimization and multi-skill requests through the MCP panel", async () => {

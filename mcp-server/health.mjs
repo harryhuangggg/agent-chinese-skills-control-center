@@ -21,7 +21,7 @@ function available(command) {
     .then(() => true, () => false);
 }
 
-export async function inspectCatalog(catalog, project, locked, store) {
+export async function inspectCatalog(catalog, project, locked, store, directory = ".agents") {
   const health = [];
   const report = (kind, title, items = [], detail = "") =>
     health.push({ kind, title, ids: items.map(s => s.id), detail });
@@ -151,7 +151,7 @@ export async function inspectCatalog(catalog, project, locked, store) {
         report("similar", "用途描述相似", [skills[j], skills[i]], "描述词重合度 " + Math.round(score * 100) + "%，仅供对比。");
     }
   }
-  const projectRoot = path.join(project, ".agents", "skills");
+  const projectRoot = path.join(project, directory, "skills");
   const dirs = await readdir(projectRoot, { withFileTypes: true }).catch(() => []);
   for (const dir of dirs) {
     if (dir.isDirectory() && !copies.some(s => pathIdentity(s.source_path) === pathIdentity(path.join(projectRoot, dir.name))))

@@ -46,6 +46,7 @@ docs
 !docs/
 docs/*
 !docs/macos-development.md
+!docs/skill-center-0.6.md
 reference
 CLAUDE.md
 .loop-log

@@ -1,3 +1,4 @@
+import { clientConfig } from "./client.mjs";
 import { inspectCatalog } from "./health.mjs";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -59,7 +60,10 @@ const TOOLS = [
     name: "list_skills",
     title: "读取技能目录",
     description: "扫描全局、插件与项目技能。health 包含重复、冲突、来源候选、翻译、依赖及项目安装体检结果。",
-    inputSchema: objectSchema({ project_path: PROJECT_SCHEMA }, ["project_path"]),
+    inputSchema: objectSchema({
+      project_path: PROJECT_SCHEMA,
+      force_refresh: { type: "boolean", description: "忽略缓存并重新计算全部技能内容哈希" },
+    }, ["project_path"]),
     _meta: UI_META,
   },
   {
@@ -220,6 +224,19 @@ const TOOLS = [
     _meta: UI_META,
   },
   {
+    name: "skill_workspace",
+    title: "收藏、最近使用和场景组合",
+    description: "在已连接项目的技能中心面板管理收藏及场景，读取本项目最近已发送的技能。",
+    inputSchema: objectSchema({
+      project_path: PROJECT_SCHEMA,
+      action: { type:"string", enum:["read","favorite","unfavorite","save","delete"] },
+      skill_id: { type:"string" }, scenario_id: { type:"string" },
+      name: { type:"string", maxLength:60 }, task_text:{ type:"string", maxLength:10000 },
+      skill_ids: { type:"array", items:{type:"string"} },
+    }, ["project_path","action"]),
+    _meta: APP_ONLY_META,
+  },
+  {
     name: "review_skill",
     title: "处理技能体检结果",
     description: "经用户确认后，折叠或恢复相同副本，确认或撤销候选来源。不会删除技能文件。",
@@ -283,8 +300,8 @@ function needsLocalization(item) {
   return !new Set(["edited", "generated"]).has(getLocalizationState(item));
 }
 
-async function readValidProjectLock(project, errors) {
-  const lockPath = path.join(project, ".skill-center", "skills.lock.json");
+async function readValidProjectLock(project, errors, config) {
+  const lockPath = path.join(project, ".skill-center", config.lock);
   try {
     const lock = JSON.parse(await readFile(lockPath, "utf8"));
     const valid = [];
@@ -294,7 +311,7 @@ async function readValidProjectLock(project, errors) {
         continue;
       }
       const installed = path.resolve(project, entry.installed_path);
-      const root = path.join(project, ".agents", "skills");
+      const root = path.join(project, config.directory, "skills");
       if (!isWithinProject(root, installed) || path.dirname(installed) !== root) {
         errors.push({ path: lockPath, error: "安装路径异常" });
         continue;
@@ -312,10 +329,12 @@ async function readValidProjectLock(project, errors) {
 export function createSkillCenterRuntime({
   store,
   roots,
+  client = "codex",
   now = () => Date.now(),
   localizationRequestTtlMs = 10 * 60 * 1000,
   maxLocalizationRequests = 100,
 }) {
+  const config = clientConfig(client);
   const bindings = new Map();
   const localizationRequests = new Map();
   const requestTtlMs = Math.max(1, localizationRequestTtlMs);
@@ -502,6 +521,7 @@ export function createSkillCenterRuntime({
   }
 
   const projectRedirects = new Map();
+  const panelSkills = new Map();
   function latestDraft(project) {
     const draft = store.latestInvocationDraft(project);
     if (!draft || draft.status === "sent") return null;
@@ -512,9 +532,10 @@ export function createSkillCenterRuntime({
     return draft;
   }
 
-  async function catalogFor(projectPath) {
+  async function catalogFor(projectPath, forceRefresh = false) {
+    const started = performance.now();
     const project = await normalizeProject(projectPath);
-    const projectSkills = path.join(project, ".agents", "skills");
+    const projectSkills = path.join(project, config.directory, "skills");
     const dynamicRoots = [
       ...roots,
       ...store.getManagedSkillRoots().map((managedPath) => ({ path: managedPath, scope: "catalog" })),
@@ -526,12 +547,15 @@ export function createSkillCenterRuntime({
       roots: dynamicRoots,
       store,
       collectLocalizationEvidence: true,
+      forceRefresh,
     });
     const evidence = consumeInternalLocalizationEvidence(catalog);
     const byPath = new Map(catalog.skills.map(skill => [skill.source_path, evidence.get(skill.id)]));
-    const locked = await readValidProjectLock(project, catalog.errors);
-    await inspectCatalog(catalog, project, locked, store);
+    const locked = await readValidProjectLock(project, catalog.errors, config);
+    await inspectCatalog(catalog, project, locked, store, config.directory);
+    catalog.client = client;
     projectRedirects.set(project, catalog.redirects);
+    panelSkills.set(project, new Map(catalog.skills.map(s=>[s.id, s.invoke_name.toLowerCase()])));
     const evidenceBySkillId = new Map(catalog.skills.map(skill => [skill.id, byPath.get(skill.source_path)]));
     const localizationCandidates = catalog.skills
       .map((skill) => localizationSourceItem(skill, evidenceBySkillId))
@@ -547,6 +571,7 @@ export function createSkillCenterRuntime({
       prompt: buildLocalizationPrompt(activeLocalizationRequest, requestId),
     };
     evidenceBySkillId.clear();
+    catalog.scan_stats.duration_ms = Math.round(performance.now() - started);
     return { project, catalog, localizationCandidates: prioritizedLocalizationCandidates };
   }
 
@@ -566,7 +591,7 @@ export function createSkillCenterRuntime({
         );
       }
       case "list_skills": {
-        const { project, catalog } = await catalogFor(args.project_path);
+        const { project, catalog } = await catalogFor(args.project_path, args.force_refresh === true);
         return toolResult({ project: { path: project }, ...catalog }, `发现 ${catalog.skills.length} 个技能。`);
       }
       case "get_invocation_draft": {
@@ -741,6 +766,7 @@ export function createSkillCenterRuntime({
         const { project, catalog } = await catalogFor(args.project_path);
         requireConnectedProject(project);
         const result = await installSkills({
+          client,
           projectPath: project,
           trustedProjectPath: project,
           skills: catalog.skills,
@@ -780,6 +806,7 @@ export function createSkillCenterRuntime({
         const message = blocked
           ? ""
           : buildInvocationMessage({
+              client,
               skills: catalog.skills,
               orderedSkillIds: selected,
               taskText: args.task_text,
@@ -793,7 +820,7 @@ export function createSkillCenterRuntime({
           ordered_items: orderedItems,
           ordered_skill_ids: selected,
           invoke_names: invokeNames,
-          task_text: args.task_text,
+          task_text: args.task_text ?? "",
           message,
           missing_collection_ids: expansion.missing_collection_ids,
           missing_skill_ids: missing,
@@ -813,6 +840,12 @@ export function createSkillCenterRuntime({
         }
         return toolResult(draft, "调用草稿已准备，等待用户确认发送。\n\n" + message);
       }
+      case "skill_workspace": {
+        const project = await normalizeProject(args.project_path);
+        requireConnectedProject(project);
+        const data = store.updatePanel(project, args, panelSkills.get(project), projectRedirects.get(project));
+        return toolResult(data, "已读取技能中心面板设置。");
+      }
       case "review_skill": {
         const { project, catalog } = await catalogFor(args.project_path);
         requireConnectedProject(project);
@@ -823,7 +856,7 @@ export function createSkillCenterRuntime({
       }
       case "get_update_status": {
         const { project, catalog } = await catalogFor(args.project_path);
-        const statuses = await getUpdateStatus(project, catalog.skills);
+        const statuses = await getUpdateStatus(project, catalog.skills, client);
         return toolResult({ project_path: project, statuses }, `已检查 ${statuses.length} 个项目技能。`);
       }
       default:
@@ -837,18 +870,37 @@ export function createSkillCenterRuntime({
         return {
           protocolVersion: request.params?.protocolVersion ?? "2025-06-18",
           capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
-          serverInfo: { name: "codex-chinese-skill-center", version: "0.3.0" },
+          serverInfo: { name: client==="claude" ? "chinese-skill-center" : "codex-chinese-skill-center", version: "0.6.0" },
         };
       case "ping":
         return {};
       case "tools/list":
+        if (client === "claude") {
+          const tools = TOOLS.map(({_meta, ...tool})=>({
+            ...tool, description:tool.description.replaceAll("Codex","Claude Code")
+              .replaceAll(".agents/skills",".claude/skills").replace("并写入中文元数据和锁文件","并写入独立锁文件"),
+          }));
+          return { tools };
+        }
         return { tools: TOOLS };
-      case "tools/call":
-        return callTool(request.params?.name, request.params?.arguments ?? {});
+      case "tools/call": {
+        const result = await callTool(request.params?.name, request.params?.arguments ?? {});
+        if(client==="claude" && result.structuredContent && !result.structuredContent.skills){
+          // Text-only clients may not expose structuredContent to the model.
+          const data=result.structuredContent;
+          if (data.localization_job || data.scenarios || data.statuses || data.invocation_draft)
+            result.content.push({type:"text",text:JSON.stringify(data)});
+        }
+        if (client==="claude" && result.structuredContent?.skills) {
+          const rows = result.structuredContent.skills.map(s=>[s.id, "/"+s.invoke_name, s.zh_name || "", s.availability]);
+          result.content.push({type:"text",text:JSON.stringify({columns:["id","command","name","scope"],rows})});
+        }
+        return result;
+      }
       case "resources/list":
         return {
           resources: [
-            { uri: MCP_UI_URI, name: "Codex 中文技能中心", mimeType: "text/html;profile=mcp-app" },
+            { uri: MCP_UI_URI, name: config.label + " 中文技能中心", mimeType: "text/html;profile=mcp-app" },
           ],
         };
       case "resources/read":
